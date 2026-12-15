@@ -1,27 +1,42 @@
+from __future__ import annotations
+
+from panellingo.core.config import get_settings
 from panellingo.infrastructure.llm import PostEditor
 from panellingo.infrastructure.ocr.lens import LensOCR
 from panellingo.modules.translation.repository.store import TranslationStore
 from panellingo.modules.translation.service.translation_service import TranslationService
 
-_store = None
-_service = None
-
-
-def get_translation_service() -> TranslationService:
-    global _service
-    if _service is None:
-        _service = TranslationService(LensOCR(), get_store(), PostEditor())
-    return _service
+_store: TranslationStore | None = None
+_service: TranslationService | None = None
+_post_editor: PostEditor | None = None
 
 
 def get_store() -> TranslationStore:
     global _store
     if _store is None:
-        from panellingo.core.config import get_settings
-
         _store = TranslationStore(get_settings().db_path)
     return _store
 
 
 def get_post_editor() -> PostEditor:
-    return PostEditor()
+    global _post_editor
+    if _post_editor is None:
+        _post_editor = PostEditor()
+    return _post_editor
+
+
+def get_translation_service() -> TranslationService:
+    global _service
+    if _service is None:
+        _service = TranslationService(LensOCR(), get_store(), get_post_editor())
+    return _service
+
+
+def reset() -> None:
+    """Drop cached singletons (tests, or after a config change)."""
+    global _store, _service, _post_editor
+    if _store is not None:
+        _store.close()
+    _store = None
+    _service = None
+    _post_editor = None

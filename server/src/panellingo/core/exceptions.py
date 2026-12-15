@@ -3,4 +3,12 @@ class DomainError(Exception):
 
 
 class EngineError(DomainError):
-    pass
+    """The OCR/translate engine failed."""
+
+
+class NotFoundError(DomainError):
+    """The requested entity does not exist."""
+
+
+class ConflictError(DomainError):
+    """Optimistic locking rejected the write."""

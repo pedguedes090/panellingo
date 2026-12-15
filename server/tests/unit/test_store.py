@@ -1,0 +1,179 @@
+import pytest
+
+from panellingo.modules.translation.repository.store import TranslationStore
+
+
+@pytest.fixture
+def store(tmp_path) -> TranslationStore:
+    return TranslationStore(str(tmp_path / "test.db"))
+
+
+def test_schema_version(store: TranslationStore) -> None:
+    assert store.schema_version() == 2
+
+
+def test_wal_enabled(store: TranslationStore) -> None:
+    mode = store._conn.execute("PRAGMA journal_mode").fetchone()[0]
+    assert mode.lower() == "wal"
+
+
+def test_save_and_read_regions(store: TranslationStore) -> None:
+    store.save_translation(
+        image_hash="abc",
+        series_id="onepiece",
+        engine="stub",
+        regions=[
+            {
+                "source": "おはよう",
+                "translation": "Chào buổi sáng",
+                "box": {"x": 0.1, "y": 0.2, "w": 0.3, "h": 0.1},
+            },
+            {
+                "source": "海賊",
+                "translation": "Hải tặc",
+                "box": {"x": 0.5, "y": 0.6, "w": 0.2, "h": 0.1},
+            },
+        ],
+        chapter=3,
+        page=7,
+        width=800,
+        height=1200,
+    )
+    image = store.get_image("abc")
+    assert image is not None and image["width"] == 800 and image["chapter"] == 3
+    segments = store.image_segments("abc")
+    assert [segment["ord"] for segment in segments] == [0, 1]
+    assert segments[0]["box"]["w"] == 0.3
+    assert store.list_segments(series_id="onepiece", chapter=3)[1]["translation"] == "Hải tặc"
+
+
+def test_cache_lookup_prefers_same_series(store: TranslationStore) -> None:
+    store.save_translation(
+        "img1", "alpha", "stub", [{"source": "Line", "translation": "A", "box": {}}]
+    )
+    store.save_translation(
+        "img2", "beta", "stub", [{"source": "line ", "translation": "B", "box": {}}]
+    )
+    hit = store.find_cached_translation("line", "alpha")
+    assert hit is not None and hit["translation"] == "A"
+    hit_beta = store.find_cached_translation("line", "beta")
+    assert hit_beta is not None and hit_beta["translation"] == "B"
+
+
+def test_update_translation_writes_history_and_bumps_version(store: TranslationStore) -> None:
+    store.save_translation("img", "s", "stub", [{"source": "a", "translation": "A", "box": {}}])
+    segment = store.image_segments("img")[0]
+    updated = store.update_translation(segment["id"], "A2", segment["version"], edited_by="yg")
+    assert updated["version"] == 2
+    assert updated["status"] == "confirmed"
+    history = store.segment_history(segment["id"])
+    assert history[0]["translation"] == "A" and history[0]["edited_by"] == "yg"
+
+
+def test_update_translation_rejects_stale_version(store: TranslationStore) -> None:
+    from panellingo.core.exceptions import ConflictError
+
+    store.save_translation("img", "s", "stub", [{"source": "a", "translation": "A", "box": {}}])
+    segment = store.image_segments("img")[0]
+    with pytest.raises(ConflictError):
+        store.update_translation(segment["id"], "A2", 99)
+
+
+def test_mark_refined_does_not_touch_confirmed(store: TranslationStore) -> None:
+    store.save_translation("img", "s", "stub", [{"source": "a", "translation": "A", "box": {}}])
+    segment = store.image_segments("img")[0]
+    store.update_translation(segment["id"], "hand", 1)
+    store.mark_refined(segment["id"], "model")
+    assert store.get_segment(segment["id"])["translation"] == "hand"
+    other = store.save_translation(
+        "img2", "s", "stub", [{"source": "b", "translation": "B", "box": {}}]
+    )[0]
+    store.mark_refined(other["id"], "model")
+    assert store.get_segment(other["id"])["status"] == "refined"
+
+
+def test_terms_with_aliases_and_index(store: TranslationStore) -> None:
+    store.save_term("op", "Luffy", "Luffy", "character", "", aliases=["Monkey D. Luffy", "ルフィ"])
+    terms = store.list_terms("op")
+    assert terms[0]["aliases"] == ["Monkey D. Luffy", "ルフィ"]
+    index = store.alias_index("op")
+    assert index["monkey d. luffy"] == "Luffy"
+    assert store.delete_term(terms[0]["id"]) is True
+    assert store.list_terms("op") == []
+
+
+def test_settings_precedence(store: TranslationStore) -> None:
+    store.set_settings({"tone": "neutral"})
+    store.set_settings({"tone": "casual"}, series_id="op")
+    store.set_settings({"tone": "formal"}, user_id="u1")
+    assert store.effective_settings()["tone"] == "neutral"
+    assert store.effective_settings(series_id="op")["tone"] == "casual"
+    assert store.effective_settings(user_id="u1")["tone"] == "formal"
+    # the reader's own preference outranks a series default
+    assert store.effective_settings(user_id="u1", series_id="op")["tone"] == "formal"
+
+
+def test_stats_and_metrics(store: TranslationStore) -> None:
+    store.bump("region_hit", 3)
+    store.bump("region_miss", 1)
+    store.bump("translate_total", 2)
+    store.bump("image_hit", 1)
+    store.save_translation("img", "s", "stub", [{"source": "a", "translation": "A", "box": {}}])
+    stats = store.stats()
+    assert stats["segments"] == 1
+    assert stats["cache_hit_rate"] == 0.75
+    assert stats["image_cache_hit_rate"] == 0.5
+
+
+def test_export_jsonl_and_coco(store: TranslationStore) -> None:
+    import json
+
+    store.save_translation(
+        "img",
+        "op",
+        "stub",
+        [{"source": "a", "translation": "A", "box": {"x": 0.5, "y": 0.25, "w": 0.1, "h": 0.1}}],
+        width=1000,
+        height=2000,
+    )
+    jsonl = store.export_jsonl()
+    assert json.loads(jsonl)["translation"] == "A"
+    coco = json.loads(store.export_coco())
+    assert coco["images"][0]["width"] == 1000
+    assert coco["annotations"][0]["bbox"] == [500.0, 500.0, 100.0, 200.0]
+    assert coco["categories"][0]["name"] == "text"
+
+
+def test_migrates_v1_schema(tmp_path) -> None:
+    import sqlite3
+
+    path = tmp_path / "old.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE segments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            series_id TEXT NOT NULL DEFAULT 'default',
+            chapter INTEGER NOT NULL DEFAULT 0,
+            page INTEGER,
+            image_hash TEXT NOT NULL DEFAULT '',
+            source_norm TEXT NOT NULL,
+            source_raw TEXT NOT NULL,
+            translation TEXT NOT NULL,
+            engine TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'draft',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        INSERT INTO segments (source_norm, source_raw, translation, engine) VALUES ('a', 'A', 'AA', 'lens');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = TranslationStore(str(path))
+    assert store.schema_version() == 2
+    legacy = store._conn.execute("SELECT COUNT(*) FROM segments_legacy").fetchone()[0]
+    assert legacy == 1
+    assert store.image_segments("nope") == []

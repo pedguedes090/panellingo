@@ -1,14 +1,32 @@
+from __future__ import annotations
+
 from functools import lru_cache
 
-from pydantic_settings import BaseSettings
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
 class Settings(BaseSettings):
+    """Runtime configuration, all overridable through the environment."""
+
+    model_config = SettingsConfigDict(env_prefix="PANELLINGO_", extra="ignore")
+
+    # Translation
     target_language: str = "vi"
+    ocr_language: str = ""  # empty = let the engine auto-detect
+    region_padding: float = 1.0  # >1 grows each OCR box before rendering
+
+    # Storage
     db_path: str = "panellingo.db"
+
+    # LLM post-edit (OpenAI-compatible chat completions)
     llm_api_key: str = ""
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
+    llm_timeout: float = 45.0
+    post_edit_enabled: bool = True
+
+    # HTTP
+    cors_origins: str = "*"
 
 
 @lru_cache

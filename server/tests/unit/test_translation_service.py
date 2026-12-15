@@ -1,5 +1,7 @@
 import pytest
 
+from panellingo.core.config import Settings
+from panellingo.modules.translation.domain.entities import Box, EngineOutput, EngineRegion
 from panellingo.modules.translation.repository.store import TranslationStore
 from panellingo.modules.translation.service.translation_service import TranslationService
 
@@ -7,44 +9,148 @@ from panellingo.modules.translation.service.translation_service import Translati
 class StubEngine:
     name = "stub"
 
-    async def translate(self, image_bytes: bytes) -> tuple[str, str]:
-        return "おはよう", "Chào buổi sáng"
+    def __init__(self, regions: list[EngineRegion] | None = None) -> None:
+        self.calls = 0
+        self._regions = regions or [
+            EngineRegion(
+                source="おはよう", translation="Chào buổi sáng", box=Box(0.1, 0.1, 0.2, 0.1)
+            ),
+            EngineRegion(source="海賊", translation="Hải tặc", box=Box(0.5, 0.5, 0.2, 0.1)),
+        ]
+
+    async def translate(self, image_bytes: bytes) -> EngineOutput:
+        self.calls += 1
+        return EngineOutput(regions=tuple(self._regions), image_size=(400, 120))
+
+
+class StubEditor:
+    enabled = True
+
+    def __init__(self, mapping: dict[int, str] | None = None) -> None:
+        self.seen: list[dict] = []
+        self.glossary: list[dict] = []
+        self.settings: dict[str, str] = {}
+        self._mapping = mapping
+
+    async def refine(self, items, glossary, settings):
+        self.seen = list(items)
+        self.glossary = glossary
+        self.settings = settings
+        if self._mapping is not None:
+            return self._mapping
+        return {item["index"]: f"{item['translation']} (edited)" for item in items}
+
+
+def _service(
+    tmp_path, editor=None, regions=None
+) -> tuple[TranslationService, StubEngine, TranslationStore]:
+    store = TranslationStore(str(tmp_path / "svc.db"))
+    engine = StubEngine(regions)
+    service = TranslationService(
+        engine, store, editor, settings=Settings(db_path=str(tmp_path / "svc.db"))
+    )
+    return service, engine, store
 
 
 @pytest.mark.anyio
-async def test_translate_and_cache(tmp_path) -> None:
-    store = TranslationStore(str(tmp_path / "test.db"))
-    service = TranslationService(StubEngine(), store)
-    first = await service.translate(b"png-bytes")
-    assert first.cached is False
-    assert first.translation == "Chào buổi sáng"
-    second = await service.translate(b"png-bytes")
-    assert second.cached is True
-    assert second.translation == "Chào buổi sáng"
-
-
-@pytest.mark.anyio
-async def test_glossary_passed_to_post_editor(tmp_path) -> None:
-    store = TranslationStore(str(tmp_path / "test.db"))
-    store.save_term("onepiece", "Luffy", "Lùfy", "character", "")
-    seen = {}
-
-    class Editor:
-        async def refine(self, source: str, translation: str, glossary: list[dict]) -> str | None:
-            seen["glossary"] = glossary
-            return "bản dịch đã chỉnh"
-
-    service = TranslationService(StubEngine(), store, Editor())
-    result = await service.translate(b"png-bytes", series_id="onepiece")
+async def test_translate_returns_region_geometry(tmp_path) -> None:
+    service, _, store = _service(tmp_path)
+    result = await service.translate(b"png", series_id="op", chapter=2, page=5)
     assert result.cached is False
-    assert result.translation == "bản dịch đã chỉnh"
-    assert seen["glossary"][0]["target_term"] == "Lùfy"
+    assert len(result.regions) == 2
+    assert result.regions[0].box.as_dict()["w"] == 0.2
+    assert result.regions[0].id is not None
+    assert result.image_size == (400, 120)
+    assert store.stats()["segments"] == 2
+    assert (
+        store.image_segments(result.regions[0].id and store.list_segments()[0]["image_hash"]) != []
+    )
 
 
 @pytest.mark.anyio
-async def test_store_term_and_list(tmp_path) -> None:
-    store = TranslationStore(str(tmp_path / "test.db"))
-    store.save_term("onepiece", "Luffy", "Lùfy", "character", "")
-    store.save_term("", "Zoro", "Zoro", "character", "")
-    terms = store.list_terms("onepiece")
-    assert len(terms) == 2
+async def test_second_call_hits_image_cache_and_skips_engine(tmp_path) -> None:
+    service, engine, store = _service(tmp_path)
+    first = await service.translate(b"png")
+    second = await service.translate(b"png")
+    assert engine.calls == 1
+    assert second.cached is True
+    assert len(second.regions) == 2
+    assert second.regions[0].cached is True
+    assert first.regions[0].translation == second.regions[0].translation
+    assert store.metrics()["image_hit"] == 1
+
+
+@pytest.mark.anyio
+async def test_new_image_reuses_translation_per_region(tmp_path) -> None:
+    service, _, store = _service(tmp_path)
+    await service.translate(b"first-image")
+    result = await service.translate(b"second-image")
+    assert result.cached is False
+    assert all(region.cached for region in result.regions)
+    assert store.metrics()["region_hit"] == 2
+
+
+@pytest.mark.anyio
+async def test_post_editor_only_sees_cache_misses(tmp_path) -> None:
+    editor = StubEditor()
+    store = TranslationStore(str(tmp_path / "svc.db"))
+    store.save_translation(
+        "cache-only", "default", "stub", [{"source": "おはよう", "translation": "Chào", "box": {}}]
+    )
+    service = TranslationService(
+        StubEngine(), store, editor, settings=Settings(db_path=str(tmp_path / "svc.db"))
+    )
+    await service.translate(b"png")
+    assert [item["source"] for item in editor.seen] == ["海賊"]
+
+
+@pytest.mark.anyio
+async def test_refined_translation_is_stored(tmp_path) -> None:
+    editor = StubEditor({0: "Bản dịch đã biên tập"})
+    service, _, store = _service(tmp_path, editor)
+    await service.translate(b"png")
+    segments = store.list_segments()
+    assert segments[0]["translation"] == "Bản dịch đã biên tập"
+    assert segments[0]["status"] == "refined"
+    assert segments[1]["status"] == "draft"
+
+
+@pytest.mark.anyio
+async def test_glossary_and_settings_reach_the_editor(tmp_path) -> None:
+    editor = StubEditor()
+    service, _, store = _service(tmp_path, editor)
+    store.save_term("op", "おはよう", "Chào nhé", "phrase", "", aliases=["Ohayou"])
+    store.set_settings({"tone": "casual"}, series_id="op")
+    await service.translate(b"png", series_id="op")
+    assert editor.glossary[0]["target_term"] == "Chào nhé"
+    assert editor.settings["tone"] == "casual"
+    assert store.stats()["glossary_hits"] == 1
+
+
+@pytest.mark.anyio
+async def test_padding_grows_boxes(tmp_path) -> None:
+    service, _, store = _service(tmp_path)
+    await service.translate(b"png", pad=1.4)
+    box = store.list_segments()[0]["box"]
+    assert box["w"] > 0.2
+
+
+@pytest.mark.anyio
+async def test_refine_series_updates_drafts_only(tmp_path) -> None:
+    editor = StubEditor()
+    service, _, store = _service(tmp_path, editor)
+    await service.translate(b"png")
+    segments = store.list_segments()
+    store.update_translation(segments[0]["id"], "sửa tay", segments[0]["version"])
+    outcome = await service.refine_series("default")
+    assert outcome["candidates"] == 1
+    assert [item["source"] for item in editor.seen] == ["海賊"]
+
+
+@pytest.mark.anyio
+async def test_refine_series_without_editor_raises(tmp_path) -> None:
+    from panellingo.core.exceptions import NotFoundError
+
+    service, _, _ = _service(tmp_path, editor=None)
+    with pytest.raises(NotFoundError):
+        await service.refine_series("default")

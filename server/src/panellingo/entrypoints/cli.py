@@ -1,0 +1,122 @@
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from panellingo import __version__
+
+
+def _build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="panellingo", description="Panellingo translation server")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    serve = sub.add_parser("serve", help="run the HTTP API")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--reload", action="store_true")
+
+    translate = sub.add_parser("translate", help="translate one image file and print JSON")
+    translate.add_argument("image", type=Path)
+    translate.add_argument("--series", default="default")
+    translate.add_argument("--chapter", type=int, default=None)
+    translate.add_argument("--page", type=int, default=None)
+
+    stats = sub.add_parser("stats", help="print translation memory counters")
+    stats.add_argument("--json", action="store_true")
+
+    export = sub.add_parser("export", help="export the translation memory")
+    export.add_argument("--format", choices=["jsonl", "coco"], default="jsonl")
+    export.add_argument("--series", default=None)
+    export.add_argument("--status", default=None)
+    export.add_argument("-o", "--out", type=Path, default=None)
+
+    return parser
+
+
+async def _translate(args: argparse.Namespace) -> int:
+    from panellingo.infrastructure.ocr.lens import LensOCR
+    from panellingo.modules.translation.facade import get_post_editor, get_store
+    from panellingo.modules.translation.service.translation_service import TranslationService
+
+    payload = args.image.read_bytes()
+    service = TranslationService(LensOCR(), get_store(), get_post_editor())
+    result = await service.translate(
+        payload, series_id=args.series, chapter=args.chapter, page=args.page
+    )
+    print(
+        json.dumps(
+            {
+                "series_id": args.series,
+                "engine": result.engine,
+                "cached": result.cached,
+                "image_size": result.image_size,
+                "timings_ms": result.timings_ms,
+                "regions": [
+                    {
+                        "source": region.source,
+                        "translation": region.translation,
+                        "box": region.box.as_dict(),
+                        "status": region.status,
+                        "cached": region.cached,
+                    }
+                    for region in result.regions
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = _build_parser().parse_args(argv)
+
+    if args.command == "serve":
+        import uvicorn
+
+        uvicorn.run(
+            "panellingo.entrypoints.api:app",
+            host=args.host,
+            port=args.port,
+            reload=args.reload,
+        )
+        return 0
+
+    if args.command == "translate":
+        return asyncio.run(_translate(args))
+
+    if args.command == "stats":
+        from panellingo.modules.translation.facade import get_store
+
+        stats = get_store().stats()
+        print(json.dumps(stats, ensure_ascii=False, indent=2) if args.json else stats)
+        return 0
+
+    if args.command == "export":
+        from panellingo.modules.translation.facade import get_store
+
+        store = get_store()
+        body = (
+            store.export_coco(args.series, args.status)
+            if args.format == "coco"
+            else store.export_jsonl(args.series, args.status)
+        )
+        if args.out:
+            args.out.write_text(
+                body + ("\n" if body and args.format == "jsonl" else ""), encoding="utf-8"
+            )
+            print(args.out)
+        else:
+            print(body)
+        return 0
+
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

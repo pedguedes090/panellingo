@@ -157,6 +157,17 @@ stubbed `chrome.*`, drives a drag, and asserts box geometry, text fitting, the e
 hide/show, accumulation and Esc. `extension/tests/preview.html` renders both overlay modes for
 eyeballing; screenshots land in `extension/tests/out/`.
 
+## Publishing
+
+All work is on `main`. The token is used for the push only and then stripped from `.git/config`:
+
+```bash
+python scripts/pack_extension.py                                          # refresh site/panellingo-extension.zip
+./scripts/push.sh https://github.com/<you>/panellingo.git ghp_xxx         # or prefix GITHUB_TOKEN=...
+```
+
+The script refuses to run on a dirty tree, so what lands on the remote is exactly what was committed.
+
 ## Layout
 
 ```

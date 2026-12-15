@@ -74,15 +74,18 @@ Trạng thái thực tế của môi trường này: **Android build được** 
 `%LOCALAPPDATA%\Android\Sdk`, JDK 17/21/25 có). **iOS không build được** — không có Xcode/macOS, nên
 M6–M7 là *authoring + test phần logic thuần*, phải nói rõ chứ không được claim là đã chạy.
 
-## Việc sâu cần làm cho phần đang có (trước khi mở mobile)
+## Việc sâu đã đóng cho phần desktop/server
 
-Danh sách này là phần "phát triển sâu từng chức năng" cho bản desktop/server hiện tại, xếp theo mức
-thiệt hại khi thiếu:
+Sáu khoảng trống dưới đây là danh sách "phát triển sâu từng chức năng", xếp theo mức thiệt hại khi
+thiếu. Tất cả đã xong, mỗi dòng kèm bằng chứng chạy được:
 
-1. **Builder dataset chưa có test** — dedupe/filter/split tất định, upload PUT lên http.server nội bộ.
-2. **`/v1/refine` chưa được dùng từ UI** — chưa có nút "chạy lại post-edit" cho series sau khi sửa glossary.
-3. **Chưa có OCR engine thứ hai** — protocol `OcrEngine` đã sẵn, cần một adapter thật (ví dụ PaddleOCR
-   local) để chứng minh đổi engine không phải sửa service.
-4. **Overlay chưa xử lý ảnh nghiêng** — `angle` đã có trong box nhưng renderer bỏ qua.
-5. **Chưa có test tải** — 50 bubble/trang, đo thời gian render và bộ nhớ.
-6. **SSE chưa có client** — bus có, extension chưa subscribe; cần vòng sync 2 client thật.
+| # | Việc | Trạng thái | Bằng chứng |
+|---|---|---|---|
+| 1 | Test builder dataset (dedupe/filter/split, upload PUT) | `[x]` | `server/tests/unit/test_dataset.py`, 6 test, HTTP server nội bộ thật |
+| 2 | `/v1/refine` gọi được từ UI | `[x]` | nút `ai` trên toolbar + nút "Refine series" ở options; `POST /v1/refine` |
+| 3 | OCR engine thứ hai sau `OcrEngine` | `[x]` | `infrastructure/ocr/vision.py` (`VisionOcr`), chọn bằng `PANELLINGO_OCR_ENGINE`, 9 test với stub server |
+| 4 | Overlay tôn trọng `angle` | `[x]` | `render.js` phát `transform: rotate()`, harness có kiểm tra 8° |
+| 5 | Test tải 50+ box/trang | `[x]` | harness vẽ 60 region; `run-chrome-load.sh` đo 11.3 ms/lượt (ngân sách 50 ms) |
+| 6 | SSE client trong extension | `[x]` | worker giữ `/v1/events`, `/v1/ping` trả `subscribers`, `applyRemote` cập nhật box; 9 test parser + 6 kiểm tra harness |
+
+Còn lại của hướng mobile nằm ở bảng M0–M8 phía trên.

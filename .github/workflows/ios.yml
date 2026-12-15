@@ -1,0 +1,108 @@
+name: iOS
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "mobile/ios/**"
+  pull_request:
+    paths:
+      - "mobile/ios/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  SCHEME_APP: Panellingo
+  SCHEME_KIT: PanellingoKit
+  WORKDIR: mobile/ios
+
+jobs:
+  package:
+    name: PanellingoKit (swift test on macOS)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          swift --version
+          xcodebuild -version
+
+      - name: Run the package tests
+        working-directory: ${{ env.WORKDIR }}/PanellingoKit
+        run: swift test --parallel
+
+      # A Swift 6 language-mode build catches Sendable mistakes the Swift 5 mode
+      # only warns about.
+      - name: Build in Swift 6 language mode
+        working-directory: ${{ env.WORKDIR }}/PanellingoKit
+        run: swift build -Xswiftc -swift-version -Xswiftc 6
+
+  app:
+    name: App + Share Extension (XcodeGen, simulator build)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ${{ env.WORKDIR }}
+        run: xcodegen generate
+
+      - name: List the destinations the image offers
+        run: xcrun simctl list devices available | sed -n '1,40p'
+
+      - name: Build the app and the extension for the simulator
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          xcodebuild build \
+            -project Panellingo.xcodeproj \
+            -scheme "$SCHEME_APP" \
+            -configuration Debug \
+            -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build.log | tail -n 60
+
+      - name: Upload the build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ${{ env.WORKDIR }}/build.log
+          if-no-files-found: ignore
+
+  kit-on-simulator:
+    name: PanellingoKit tests on the iOS simulator
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate the Xcode project
+        working-directory: ${{ env.WORKDIR }}
+        run: xcodegen generate
+
+      - name: Run the tests through xcodebuild
+        working-directory: ${{ env.WORKDIR }}
+        run: |
+          xcodebuild test \
+            -project Panellingo.xcodeproj \
+            -scheme "$SCHEME_KIT" \
+            -destination 'platform=iOS Simulator,name=iPhone 16,OS=latest' \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee test.log | tail -n 80
+
+      - name: Upload the test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-test-log
+          path: ${{ env.WORKDIR }}/test.log
+          if-no-files-found: ignore

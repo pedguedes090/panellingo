@@ -2,6 +2,7 @@
 token.txt
 .env
 .env.*
+!server/.env.example
 *.pem
 
 # python

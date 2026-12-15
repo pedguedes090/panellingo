@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Panellingo — translate manga in one drag</title>
+<meta name="description" content="Panellingo is a browser extension that OCRs a manga panel and translates it in place, on top of a shared translation memory that never re-translates the same line twice." />
+<meta property="og:title" content="Panellingo — translate manga in one drag" />
+<meta property="og:description" content="Drag a box over any comic panel. Get the translation on top of it. Backed by a shared translation memory." />
+<meta property="og:url" content="https://panellingo.tech" />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230b0b0f'/%3E%3Crect x='8' y='9' width='16' height='14' rx='2' fill='none' stroke='%23ff5c8a' stroke-width='2'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #0b0b0f;
+    --surface: #14141b;
+    --surface-2: #1b1b25;
+    --line: #2a2a36;
+    --text: #f2f2f5;
+    --muted: #9a9aa8;
+    --accent: #ff5c8a;
+    --accent-dim: #ff5c8a22;
+    --ok: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 16px/1.6 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  .wrap { max-width: 920px; margin: 0 auto; padding: 0 24px; }
+  header {
+    position: sticky; top: 0; z-index: 10;
+    backdrop-filter: blur(12px);
+    background: #0b0b0fdd;
+    border-bottom: 1px solid var(--line);
+  }
+  header .wrap { display: flex; align-items: center; justify-content: space-between; height: 60px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 650; letter-spacing: -0.01em; }
+  .brand svg { display: block; }
+  nav { display: flex; gap: 22px; font-size: 14px; }
+  nav a { color: var(--muted); }
+  nav a:hover { color: var(--text); }
+  .btn {
+    display: inline-flex; align-items: center; gap: 8px;
+    padding: 11px 18px; border-radius: 9px; font-size: 14px; font-weight: 600;
+    border: 1px solid var(--line); color: var(--text); background: var(--surface);
+    cursor: pointer; transition: transform .08s ease, border-color .15s ease;
+  }
+  .btn:hover { border-color: #3d3d4e; }
+  .btn:active { transform: translateY(1px); }
+  .btn-primary { background: var(--accent); border-color: var(--accent); color: #17060c; }
+  .btn-primary:hover { background: #ff739b; border-color: #ff739b; }
+  section { padding: 72px 0; border-bottom: 1px solid var(--line); }
+  section:last-of-type { border-bottom: 0; }
+  h1 { font-size: 46px; line-height: 1.1; letter-spacing: -0.03em; margin: 0 0 18px; font-weight: 700; }
+  h2 { font-size: 27px; letter-spacing: -0.02em; margin: 0 0 14px; font-weight: 660; }
+  h3 { font-size: 16px; margin: 0 0 6px; font-weight: 620; }
+  p { margin: 0 0 14px; color: #cfcfda; }
+  .lead { font-size: 18px; color: var(--muted); max-width: 640px; }
+  .hero { padding: 84px 0 72px; }
+  .tag {
+    display: inline-block; font-size: 12px; letter-spacing: .04em; text-transform: uppercase;
+    color: var(--accent); background: var(--accent-dim); border: 1px solid #ff5c8a33;
+    padding: 5px 11px; border-radius: 999px; margin-bottom: 22px;
+  }
+  .cta-row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 28px; }
+  .grid { display: grid; gap: 16px; }
+  .grid-3 { grid-template-columns: repeat(3, 1fr); }
+  .grid-2 { grid-template-columns: repeat(2, 1fr); }
+  .card {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 12px; padding: 20px;
+  }
+  .card p { font-size: 14px; margin: 0; color: var(--muted); }
+  .step-num {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 6px; margin-bottom: 12px;
+    background: var(--surface-2); border: 1px solid var(--line);
+    font-size: 12px; font-weight: 700; color: var(--accent);
+  }
+  pre {
+    background: #08080c; border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px 16px; overflow-x: auto; margin: 0 0 14px;
+    font: 13px/1.7 "SF Mono", ui-monospace, "Cascadia Code", Consolas, monospace;
+    color: #d6d6e2;
+  }
+  pre .c { color: #6b6b80; }
+  code { font-family: "SF Mono", ui-monospace, Consolas, monospace; font-size: 13px; background: var(--surface-2); padding: 2px 6px; border-radius: 5px; }
+
+  /* interactive preview */
+  .demo-shell {
+    background: var(--surface); border: 1px solid var(--line);
+    border-radius: 14px; padding: 14px; position: relative;
+  }
+  .demo-hint {
+    position: absolute; top: -11px; left: 18px; z-index: 5;
+    background: var(--bg); padding: 0 8px;
+    font-size: 12px; color: var(--muted);
+  }
+  #demo {
+    position: relative; border-radius: 8px; overflow: hidden;
+    height: 340px; cursor: crosshair; user-select: none; -webkit-user-select: none;
+    background:
+      radial-gradient(circle at 22% 28%, #262633 0 9%, transparent 9.2%),
+      radial-gradient(circle at 74% 62%, #262633 0 11%, transparent 11.2%),
+      linear-gradient(#0e0e14, #14141c);
+  }
+  #demo::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background-image:
+      linear-gradient(#ffffff06 1px, transparent 1px),
+      linear-gradient(90deg, #ffffff06 1px, transparent 1px);
+    background-size: 34px 34px;
+  }
+  .bubble {
+    position: absolute; border-radius: 50%;
+    background: #f4f4f8; color: #16161d;
+    display: flex; align-items: center; justify-content: center;
+    text-align: center; padding: 18px;
+    font-family: "Yu Gothic", "Hiragino Sans", "Noto Sans JP", sans-serif;
+    font-size: 15px; line-height: 1.35; font-weight: 600;
+  }
+  .bubble.small { font-size: 13px; }
+  #dragbox {
+    position: absolute; display: none; pointer-events: none;
+    border: 1px solid #fff; box-shadow: 0 0 0 100000px rgba(0,0,0,.45);
+    z-index: 3;
+  }
+  #result {
+    position: absolute; display: none; z-index: 4;
+    max-width: 260px; padding: 10px 14px;
+    background: #11111aee; border: 1px solid #ffffff2b; border-radius: 8px;
+    font-size: 13px; line-height: 1.5; color: #f1f1f4;
+    box-shadow: 0 8px 28px #0008;
+  }
+  #result .src { display: block; font-size: 11px; color: var(--muted); margin-top: 5px; }
+  .demo-note { font-size: 12px; color: var(--muted); margin: 12px 0 0; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: left; padding: 11px 12px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 550; font-size: 13px; }
+  td code { font-size: 12px; }
+  .badge { font-size: 11px; padding: 2px 8px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); }
+  .badge.now { color: var(--ok); border-color: #4ade8040; background: #4ade8012; }
+  .badge.next { color: #fbbf24; border-color: #fbbf2440; background: #fbbf2412; }
+  details { border-bottom: 1px solid var(--line); padding: 16px 0; }
+  details:last-of-type { border-bottom: 0; }
+  summary { cursor: pointer; font-weight: 560; }
+  summary::marker { color: var(--accent); }
+  details p { margin: 10px 0 0; font-size: 14px; color: var(--muted); }
+  footer { padding: 40px 0 56px; color: var(--muted); font-size: 13px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+  @media (max-width: 720px) {
+    h1 { font-size: 34px; }
+    .grid-3, .grid-2 { grid-template-columns: 1fr; }
+    nav { display: none; }
+    #demo { height: 300px; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+        <rect width="32" height="32" rx="8" fill="#ff5c8a"/>
+        <rect x="8" y="9" width="16" height="14" rx="2" fill="none" stroke="#17060c" stroke-width="2.2"/>
+      </svg>
+      Panellingo
+    </div>
+    <nav>
+      <a href="#try">Try it</a>
+      <a href="#how">How it works</a>
+      <a href="#status">Status</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+  </div>
+</header>
+
+<section class="hero">
+  <div class="wrap">
+    <span class="tag">Browser extension · local-first</span>
+    <h1>Drag a box over any comic panel.<br />Read it in your language.</h1>
+    <p class="lead">
+      Panellingo captures the region you select, runs OCR plus translation on it, and paints the
+      result back onto the page — manga, manhwa and manhua, whatever site you are already reading on.
+      Every translated line is stored in a shared translation memory, so the same line is never paid
+      for twice.
+    </p>
+    <div class="cta-row">
+      <a class="btn btn-primary" href="panellingo-extension.zip" download>Download extension</a>
+      <a class="btn" href="#try">Setup in 60 seconds</a>
+    </div>
+    <p class="demo-note">Chrome / Edge 116+ · Manifest V3 · no account required</p>
+  </div>
+</section>
+
+<section id="try">
+  <div class="wrap">
+    <h2>Where to try it</h2>
+    <p class="lead" style="margin-bottom:28px;">
+      The extension ships today and runs against a local translation server on your own machine.
+      Three steps, no build toolchain.
+    </p>
+    <div class="grid grid-3">
+      <div class="card">
+        <span class="step-num">1</span>
+        <h3>Load the extension</h3>
+        <p>Download the zip, unpack it, open <code>chrome://extensions</code>, enable Developer mode, click <em>Load unpacked</em> and pick the folder.</p>
+      </div>
+      <div class="card">
+        <span class="step-num">2</span>
+        <h3>Start the server</h3>
+        <p>One Python process on port 8000. It calls the OCR engine and owns the translation memory in SQLite.</p>
+      </div>
+      <div class="card">
+        <span class="step-num">3</span>
+        <h3>Drag on a page</h3>
+        <p>Click the extension icon, drag a box around a bubble, release. The translation appears under the box. Esc or the close button dismisses it.</p>
+      </div>
+    </div>
+    <div style="margin-top:26px;">
+      <pre><span class="c"># 1. clone the repo, then:</span>
+cd server
+python -m venv .venv
+.venv/Scripts/python -m pip install -e .      <span class="c"># Windows (use .venv/bin/python on macOS/Linux)</span>
+.venv/Scripts/python -m uvicorn app.entrypoints.api:app --port 8000</pre>
+      <p class="demo-note" style="margin-bottom:18px;">
+        The server binds to <code>127.0.0.1:8000</code> only. Your pages never leave your machine except
+        for the OCR request itself.
+      </p>
+    </div>
+
+    <h3 style="margin-top:38px;">Preview the overlay</h3>
+    <p class="demo-note" style="margin-bottom:14px;">Offline preview of the interaction — canned strings, no OCR call.</p>
+    <div class="demo-shell">
+      <span class="demo-hint">drag a box around a bubble</span>
+      <div id="demo">
+        <div class="bubble" style="left:6%;  top:12%; width:190px; height:120px;" data-src="おはよう、ルフィ。" data-vi="Chào buổi sáng, Luffy.">おはよう、<br />ルフィ。</div>
+        <div class="bubble small" style="right:8%; top:30%; width:150px; height:96px;" data-src="この島は危険だ。" data-vi="Hòn đảo này nguy hiểm đấy.">この島は<br />危険だ。</div>
+        <div class="bubble" style="left:32%; bottom:8%; width:210px; height:104px;" data-src="海賊王に、俺はなる！" data-vi="Tôi sẽ trở thành Vua Hải Tặc!">海賊王に、<br />俺はなる！</div>
+        <div id="dragbox"></div>
+        <div id="result"></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="how">
+  <div class="wrap">
+    <h2>How it works</h2>
+    <p class="lead" style="margin-bottom:26px;">
+      Four moving parts. The browser never talks to a translation provider directly, and the OCR
+      engine is a single adapter behind an interface, so it is replaceable.
+    </p>
+    <table>
+      <tr><th>Component</th><th>Responsibility</th></tr>
+      <tr><td>Content script</td><td>Region selection, canvas crop of the captured frame, overlay panel. Talks to the service worker only.</td></tr>
+      <tr><td>Service worker</td><td>Screen capture and the single HTTP call to the server. Keeps the API surface out of pages.</td></tr>
+      <tr><td>FastAPI server</td><td>Cache lookup, OCR, optional LLM post-edit with glossary, persistence.</td></tr>
+      <tr><td>Translation memory</td><td>SQLite: segments, glossary terms, per-series settings. Two-level cache, image hash then normalized source text.</td></tr>
+    </table>
+    <div class="grid grid-2" style="margin-top:26px;">
+      <div class="card">
+        <h3>Cache is the product</h3>
+        <p>A page already translated comes back from disk in milliseconds with the network off. A line seen in chapter 3 on another site resolves from memory in chapter 40 — that is the compounding asset, not the OCR call.</p>
+      </div>
+      <div class="card">
+        <h3>Glossary keeps names straight</h3>
+        <p>Series-scoped term table is injected into the post-edit prompt, so a character name is romanized one way across hundreds of chapters, and hand corrections are never overwritten.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="status">
+  <div class="wrap">
+    <h2>Status</h2>
+    <p class="lead" style="margin-bottom:26px;">Shipped and working versus in progress, stated plainly.</p>
+    <table>
+      <tr><th>Capability</th><th>State</th></tr>
+      <tr><td>Region capture, crop, overlay</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>OCR + translation (single engine)</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Two-level translation memory</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Glossary table + LLM post-edit</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Manual correction with version conflict detection</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Dataset export (JSONL)</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Multi-bubble page translation in one pass</td><td><span class="badge next">next</span></td></tr>
+      <tr><td>Second OCR engine behind the same interface</td><td><span class="badge next">next</span></td></tr>
+      <tr><td>Hosted backend, so no local install</td><td><span class="badge next">next</span></td></tr>
+      <tr><td>Multi-user sync and per-user settings</td><td><span class="badge next">next</span></td></tr>
+    </table>
+  </div>
+</section>
+
+<section id="faq">
+  <div class="wrap">
+    <h2>FAQ</h2>
+    <details>
+      <summary>Does it work on sites that draw pages into a canvas?</summary>
+      <p>Yes. Selection works on the rendered frame, not on the DOM, so canvas-rendered and image-tile readers behave the same as plain image pages.</p>
+    </details>
+    <details>
+      <summary>Which languages are supported?</summary>
+      <p>Source is auto-detected; the current build targets Vietnamese output and the language pair is a setting, not a code path.</p>
+    </details>
+    <details>
+      <summary>Where does my data go?</summary>
+      <p>The crop is sent to the OCR engine and the result is written to a local SQLite file. Nothing else is uploaded and there is no account.</p>
+    </details>
+    <details>
+      <summary>Is this for redistributing translated chapters?</summary>
+      <p>No. It is a reading aid for a page you are already viewing. The tool never republishes copyrighted material and does not touch DRM.</p>
+    </details>
+    <details>
+      <summary>Why not just use Google Lens directly?</summary>
+      <p>Lens gives you a translation and forgets it. The value here is the memory underneath: the second read of the same page, and the fortieth chapter of the same series, cost nothing and stay consistent with your glossary.</p>
+    </details>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap">
+    <span>Panellingo — a reading aid for comics you already own access to.</span>
+    <span><a href="mailto:hello@panellingo.tech">hello@panellingo.tech</a></span>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const demo = document.getElementById('demo');
+  const box = document.getElementById('dragbox');
+  const result = document.getElementById('result');
+  const bubbles = Array.from(demo.querySelectorAll('.bubble'));
+  let startX = 0, startY = 0, dragging = false;
+
+  function localPoint(event) {
+    const rect = demo.getBoundingClientRect();
+    return { x: event.clientX - rect.left, y: event.clientY - rect.top };
+  }
+
+  function paint(x, y) {
+    box.style.display = 'block';
+    box.style.left = Math.min(x, startX) + 'px';
+    box.style.top = Math.min(y, startY) + 'px';
+    box.style.width = Math.abs(x - startX) + 'px';
+    box.style.height = Math.abs(y - startY) + 'px';
+  }
+
+  demo.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0) return;
+    dragging = true;
+    result.style.display = 'none';
+    const p = localPoint(event);
+    startX = p.x;
+    startY = p.y;
+    paint(p.x, p.y);
+    demo.setPointerCapture(event.pointerId);
+  });
+
+  demo.addEventListener('pointermove', (event) => {
+    if (!dragging) return;
+    const p = localPoint(event);
+    paint(p.x, p.y);
+  });
+
+  demo.addEventListener('pointerup', (event) => {
+    if (!dragging) return;
+    dragging = false;
+    const p = localPoint(event);
+    const sel = {
+      left: Math.min(p.x, startX),
+      top: Math.min(p.y, startY),
+      right: Math.max(p.x, startX),
+      bottom: Math.max(p.y, startY)
+    };
+    box.style.display = 'none';
+    if (sel.right - sel.left < 12 || sel.bottom - sel.top < 12) {
+      result.style.display = 'none';
+      return;
+    }
+    let best = null;
+    let bestArea = 0;
+    for (const bubble of bubbles) {
+      const r = bubble.getBoundingClientRect();
+      const d = demo.getBoundingClientRect();
+      const b = { left: r.left - d.left, top: r.top - d.top, right: r.right - d.left, bottom: r.bottom - d.top };
+      const overlapX = Math.max(0, Math.min(sel.right, b.right) - Math.max(sel.left, b.left));
+      const overlapY = Math.max(0, Math.min(sel.bottom, b.bottom) - Math.max(sel.top, b.top));
+      const area = overlapX * overlapY;
+      if (area > bestArea) { bestArea = area; best = bubble; }
+    }
+    if (!best) { result.style.display = 'none'; return; }
+    result.textContent = best.dataset.vi;
+    const src = document.createElement('span');
+    src.className = 'src';
+    src.textContent = best.dataset.src;
+    result.appendChild(src);
+    result.style.display = 'block';
+    result.style.left = Math.min(Math.max(8, sel.left), demo.clientWidth - 280) + 'px';
+    const below = sel.bottom + 8;
+    result.style.top = (below + result.offsetHeight > demo.clientHeight - 8 ? sel.top - result.offsetHeight - 8 : below) + 'px';
+  });
+})();
+</script>
+</body>
+</html>

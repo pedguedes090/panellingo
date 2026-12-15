@@ -1,0 +1,53 @@
+.mtr-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483646;
+  cursor: crosshair;
+  background: rgba(0, 0, 0, 0.3);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.mtr-selection {
+  position: absolute;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  background: transparent;
+  box-shadow: 0 0 0 100000px rgba(0, 0, 0, 0.3);
+}
+
+.mtr-panel {
+  position: fixed;
+  z-index: 2147483647;
+  box-sizing: border-box;
+  max-width: 360px;
+  padding: 10px 30px 10px 14px;
+  background: rgba(17, 17, 22, 0.92);
+  color: #f1f1f4;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  font: 13px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mtr-panel-error {
+  border-color: rgba(255, 99, 99, 0.6);
+  color: #ffb3b3;
+}
+
+.mtr-close {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  padding: 0 2px;
+  background: transparent;
+  border: 0;
+  color: #9a9aa2;
+  font: 16px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.mtr-close:hover {
+  color: #fff;
+}

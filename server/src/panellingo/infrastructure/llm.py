@@ -1,6 +1,6 @@
 import httpx
 
-from app.core.config import get_settings
+from panellingo.core.config import get_settings
 
 SYSTEM_PROMPT = (
     "Bạn là biên tập viên dịch truyện tranh. Chỉnh sửa bản dịch máy thành bản dịch "

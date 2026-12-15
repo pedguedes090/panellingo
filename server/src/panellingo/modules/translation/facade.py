@@ -1,7 +1,7 @@
-from app.infrastructure.llm import PostEditor
-from app.infrastructure.ocr.lens import LensOCR
-from app.modules.translation.repository.store import TranslationStore
-from app.modules.translation.service.translation_service import TranslationService
+from panellingo.infrastructure.llm import PostEditor
+from panellingo.infrastructure.ocr.lens import LensOCR
+from panellingo.modules.translation.repository.store import TranslationStore
+from panellingo.modules.translation.service.translation_service import TranslationService
 
 _store = None
 _service = None
@@ -17,7 +17,7 @@ def get_translation_service() -> TranslationService:
 def get_store() -> TranslationStore:
     global _store
     if _store is None:
-        from app.core.config import get_settings
+        from panellingo.core.config import get_settings
 
         _store = TranslationStore(get_settings().db_path)
     return _store

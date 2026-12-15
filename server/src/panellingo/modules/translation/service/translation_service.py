@@ -1,9 +1,9 @@
 import hashlib
 import unicodedata
 
-from app.modules.translation.domain.entities import TranslationResult
-from app.modules.translation.domain.protocols import OcrEngine
-from app.modules.translation.repository.store import TranslationStore
+from panellingo.modules.translation.domain.entities import TranslationResult
+from panellingo.modules.translation.domain.protocols import OcrEngine
+from panellingo.modules.translation.repository.store import TranslationStore
 
 
 def normalize(text: str) -> str:

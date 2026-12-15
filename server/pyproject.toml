@@ -3,17 +3,23 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "chromelen-server"
-version = "0.1.0"
+name = "panellingo-server"
+version = "0.2.0"
+description = "OCR + translation server for the Panellingo browser extension"
 requires-python = ">=3.10"
 dependencies = [
-    "fastapi",
-    "uvicorn",
-    "chrome-lens-py",
-    "pydantic-settings",
-    "datasets",
-    "sqlite-vec",
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.29",
+    "chrome-lens-py>=4.1",
+    "pydantic-settings>=2.2",
+    "httpx>=0.27",
 ]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "anyio>=4", "ruff>=0.6"]
+
+[project.scripts]
+panellingo = "panellingo.entrypoints.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]
@@ -21,3 +27,11 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+filterwarnings = ["error::DeprecationWarning:panellingo.*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

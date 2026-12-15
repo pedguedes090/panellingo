@@ -1,7 +1,7 @@
 import pytest
 
-from app.modules.translation.repository.store import TranslationStore
-from app.modules.translation.service.translation_service import TranslationService
+from panellingo.modules.translation.repository.store import TranslationStore
+from panellingo.modules.translation.service.translation_service import TranslationService
 
 
 class StubEngine:

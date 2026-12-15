@@ -1,7 +1,7 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.modules.translation.api.routes import router
+from panellingo.modules.translation.api.routes import router
 
 
 def create_app() -> FastAPI:

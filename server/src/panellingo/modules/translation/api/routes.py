@@ -1,10 +1,10 @@
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import PlainTextResponse
 
-from app.modules.translation.api.schemas import SegmentUpdateRequest, TermRequest, TranslateRequest, TranslateResponse
-from app.modules.translation.facade import get_store, get_translation_service
-from app.modules.translation.repository.store import TranslationStore
-from app.modules.translation.service.translation_service import TranslationService
+from panellingo.modules.translation.api.schemas import SegmentUpdateRequest, TermRequest, TranslateRequest, TranslateResponse
+from panellingo.modules.translation.facade import get_store, get_translation_service
+from panellingo.modules.translation.repository.store import TranslationStore
+from panellingo.modules.translation.service.translation_service import TranslationService
 
 router = APIRouter()
 

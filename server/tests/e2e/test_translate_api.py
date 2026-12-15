@@ -3,10 +3,10 @@ import base64
 import pytest
 from fastapi.testclient import TestClient
 
-from app.entrypoints.api import create_app
-from app.modules.translation.facade import get_store, get_translation_service
-from app.modules.translation.repository.store import TranslationStore
-from app.modules.translation.service.translation_service import TranslationService
+from panellingo.entrypoints.api import create_app
+from panellingo.modules.translation.facade import get_store, get_translation_service
+from panellingo.modules.translation.repository.store import TranslationStore
+from panellingo.modules.translation.service.translation_service import TranslationService
 
 
 class StubEngine:

@@ -1,6 +1,6 @@
 from chrome_lens_py import LensAPI, LensException
 
-from app.core.exceptions import EngineError
+from panellingo.core.exceptions import EngineError
 
 TARGET_LANGUAGE = "vi"
 

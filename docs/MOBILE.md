@@ -56,36 +56,23 @@ Hai đường vào, một pipeline:
 Pipeline: `InputImage` → `TextRecognition` (script model theo ngôn ngữ nguồn) → region + box → Room
 (SQLite) TM → `Translator` (ML Kit, model tải động) → Compose overlay. Xuất JSONL/COCO như trên.
 
-## Thứ tự làm (mỗi bước có tiêu chí nghiệm thu)
+## Thứ tự làm — trạng thái thật
 
-| # | Bước | Xong khi |
-|---|---|---|
-| M0 | `docs/MOBILE.md` + `mobile/contract/regions.schema.json` | schema mô tả đúng `regions[]` server trả về, có ví dụ thật |
-| M1 | Android: skeleton Gradle, Room TM, ML Kit OCR pipeline | unit test trên JVM: parse kết quả OCR giả → region đúng box; `assembleDebug` chạy được |
-| M2 | Android: dịch + cache + trạng thái draft/refined/confirmed | test JVM với `Translator` bọc interface, không gọi model thật |
-| M3 | Android: share target + màn hình overlay Compose | build APK, cài qua `adb`, ảnh mẫu cho ra box đúng vị trí |
-| M4 | Android: sync tuỳ chọn với server (`/v1/segments`, `/v1/terms`, version conflict) | test JVM với HTTP server nội bộ |
-| M5 | Android: export JSONL/COCO + mở bằng `panellingo dataset` | file xuất ra đọc được bằng loader của server |
-| M6 | iOS: app + Share Extension, Vision + Translation, SwiftData TM | mã nguồn hoàn chỉnh + test Swift Package cho phần thuần logic |
-| M7 | iOS: overlay SwiftUI + sửa tay + export | như trên |
-| M8 | Đóng gói: hướng dẫn build, screenshot, README mobile | người khác làm theo build được |
-
-Trạng thái thực tế của môi trường này: **Android build được** (SDK ở
-`%LOCALAPPDATA%\Android\Sdk`, JDK 17/21/25 có). **iOS không build được** — không có Xcode/macOS, nên
-M6–M7 là *authoring + test phần logic thuần*, phải nói rõ chứ không được claim là đã chạy.
-
-## Việc sâu đã đóng cho phần desktop/server
-
-Sáu khoảng trống dưới đây là danh sách "phát triển sâu từng chức năng", xếp theo mức thiệt hại khi
-thiếu. Tất cả đã xong, mỗi dòng kèm bằng chứng chạy được:
-
-| # | Việc | Trạng thái | Bằng chứng |
+| # | Bước | Xong khi | Trạng thái |
 |---|---|---|---|
-| 1 | Test builder dataset (dedupe/filter/split, upload PUT) | `[x]` | `server/tests/unit/test_dataset.py`, 6 test, HTTP server nội bộ thật |
-| 2 | `/v1/refine` gọi được từ UI | `[x]` | nút `ai` trên toolbar + nút "Refine series" ở options; `POST /v1/refine` |
-| 3 | OCR engine thứ hai sau `OcrEngine` | `[x]` | `infrastructure/ocr/vision.py` (`VisionOcr`), chọn bằng `PANELLINGO_OCR_ENGINE`, 9 test với stub server |
-| 4 | Overlay tôn trọng `angle` | `[x]` | `render.js` phát `transform: rotate()`, harness có kiểm tra 8° |
-| 5 | Test tải 50+ box/trang | `[x]` | harness vẽ 60 region; `run-chrome-load.sh` đo 11.3 ms/lượt (ngân sách 50 ms) |
-| 6 | SSE client trong extension | `[x]` | worker giữ `/v1/events`, `/v1/ping` trả `subscribers`, `applyRemote` cập nhật box; 9 test parser + 6 kiểm tra harness |
+| M0 | `docs/MOBILE.md` + contract vùng text | schema đúng `regions[]` server trả về | `[x]` contract nằm trong `SPEC.md` và được `mobile/android/core/.../model/Region.kt` + `PanellingoKit/Models/Region.swift` mirror lại |
+| M1 | Android: Gradle, Room TM, ML Kit OCR | test JVM + `assembleDebug` | `[x]` 73 test `:core` + 26 test `:app`; APK debug 110 MiB build được tại máy |
+| M2 | Android: dịch + cache + draft/refined/confirmed | test JVM với `Translator` giả | `[x]` `TranslatePageUseCaseTest` (engine/translator/memory giả) |
+| M3 | Android: share target + overlay Compose | cài qua `adb`, ảnh mẫu đúng box | `[~]` code + build xong, **chưa chạy trên máy thật/emulator** (máy này không có thiết bị) |
+| M4 | Android: sync `/v1/segments`, `/v1/terms`, 409 | test JVM với HTTP server nội bộ | `[~]` shape request/response có test (`WireJsonTest`), 409 và SSE parse có test; chưa gọi server thật từ app |
+| M5 | Android: export JSONL/COCO | loader của server đọc được file xuất | `[~]` serialiser có test khớp thứ tự field; chưa chạy vòng export → `panellingo dataset` trên file thật |
+| M6 | iOS: app + Share Extension, Vision + Translation, SwiftData | mã nguồn + test Swift Package | `[~]` 53 file Swift + 127 XCTest method, **chưa compile** (không có Xcode/macOS) |
+| M7 | iOS: overlay SwiftUI + sửa tay + export | như trên | `[~]` như trên |
+| M8 | Đóng gói: build guide, README mobile | người khác làm theo build được | `[x]` `mobile/android/README.md`, `mobile/ios/README.md`, CI job android + workflow ios trên `macos-15` |
 
-Còn lại của hướng mobile nằm ở bảng M0–M8 phía trên.
+Ký hiệu: `[x]` có bằng chứng chạy thật tại máy này · `[~]` có code và test nhưng chưa chạy được
+trong môi trường hiện tại (lý do ghi ngay trong ô).
+
+Môi trường: **Android build được** (SDK `%LOCALAPPDATA%\Android\Sdk`, Gradle 8.11.1 + JDK 21 —
+JDK 25 không chạy được Gradle này). **iOS không compile được** — không có Xcode/macOS, nên M6–M7
+chỉ là *authoring*, và `.github/workflows/ios.yml` trên runner `macos-15` là cổng kiểm chứng thật.

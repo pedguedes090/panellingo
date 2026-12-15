@@ -214,6 +214,9 @@ panellingo/
 │   ├── content/             api, selection, capture, render, main
 │   ├── options.html|js      settings and glossary editor
 │   └── tests/               harness.html, preview.html, run-harness.sh
+├── mobile/
+│   ├── android/             :core (pure Kotlin/JVM) + :app (Room, ML Kit, Compose overlay)
+│   └── ios/                 PanellingoKit (pure Swift) + app + Share Extension, XcodeGen project
 ├── site/                    landing page + packaged extension zip
 ├── deck/                    pitch deck (html → pdf)
 └── docs/ARCHITECTURE.md
@@ -221,9 +224,22 @@ panellingo/
 
 ## Mobile
 
-Android app and iOS share utility are designed in [docs/MOBILE.md](docs/MOBILE.md): both run OCR and
-translation fully on-device (ML Kit v2 / Vision + Translation framework), keep a local translation
-memory, and treat the server as an optional sync target. Same region contract, same dataset format.
+Both clients run OCR and translation fully on-device (ML Kit v2 / Vision + Translation framework),
+keep a local translation memory, and treat the server as an optional sync target. Same region
+contract, same dataset format — [docs/MOBILE.md](docs/MOBILE.md) holds the design and the honest
+per-milestone status.
+
+| | State | What proves it |
+|---|---|---|
+| [Android](mobile/android/README.md) | builds here | `mobile/android`: 73 `:core` tests + 26 app tests pass, `assembleDebug` yields a 110 MiB debug APK. Never run on a device: no emulator on this machine. |
+| [iOS](mobile/ios/README.md) | authored, not compiled | 53 Swift files, 127 XCTest methods, XcodeGen project. No Xcode on this machine, so `.github/workflows/ios.yml` on `macos-15` is the verification gate. |
+
+Build them:
+
+```bash
+cd mobile/android && ./gradlew :core:test test && ./gradlew :app:assembleDebug   # JAVA_HOME must be JDK 21
+cd mobile/ios/PanellingoKit && swift test                                        # macOS only
+```
 
 ## Scope
 

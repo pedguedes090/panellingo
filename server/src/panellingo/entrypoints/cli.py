@@ -28,6 +28,14 @@ def _build_parser() -> argparse.ArgumentParser:
     stats = sub.add_parser("stats", help="print translation memory counters")
     stats.add_argument("--json", action="store_true")
 
+    dataset = sub.add_parser("dataset", help="build (and optionally upload) a dataset package")
+    dataset.add_argument("--out", type=Path, default=Path("dataset"))
+    dataset.add_argument("--series", default=None)
+    dataset.add_argument("--status", action="append", default=None, help="repeatable")
+    dataset.add_argument("--test-split", type=float, default=0.1)
+    dataset.add_argument("--upload", default=None, help="base URL that accepts PUT")
+    dataset.add_argument("--token", default="")
+
     export = sub.add_parser("export", help="export the translation memory")
     export.add_argument("--format", choices=["jsonl", "coco"], default="jsonl")
     export.add_argument("--series", default=None)
@@ -105,6 +113,32 @@ def main(argv: list[str] | None = None) -> int:
 
         stats = get_store().stats()
         print(json.dumps(stats, ensure_ascii=False, indent=2) if args.json else stats)
+        return 0
+
+    if args.command == "dataset":
+        from panellingo.modules.translation.dataset import (
+            DEFAULT_STATUSES,
+            build_dataset,
+            upload_dir,
+        )
+        from panellingo.modules.translation.facade import get_store
+
+        manifest = build_dataset(
+            get_store(),
+            args.out,
+            series_id=args.series,
+            statuses=tuple(args.status) if args.status else DEFAULT_STATUSES,
+            test_split=args.test_split,
+        )
+        print(
+            json.dumps(
+                {key: manifest[key] for key in ("pairs", "duplicates_dropped", "splits", "terms")},
+                ensure_ascii=False,
+            )
+        )
+        if args.upload:
+            for name, status in upload_dir(args.upload, args.out, args.token):
+                print(f"PUT {name} -> {status}")
         return 0
 
     if args.command == "export":

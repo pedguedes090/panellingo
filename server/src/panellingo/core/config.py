@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     target_language: str = "vi"
     ocr_language: str = ""  # empty = let the engine auto-detect
     region_padding: float = 1.0  # >1 grows each OCR box before rendering
+    ocr_engine: str = "lens"  # lens | vision (see infrastructure/ocr/)
 
     # Storage
     db_path: str = "panellingo.db"
@@ -29,6 +30,7 @@ class Settings(BaseSettings):
     llm_model: str = "gpt-4o-mini"
     llm_timeout: float = 45.0
     post_edit_enabled: bool = True
+    vision_model: str = ""  # vision OCR model; empty = reuse llm_model
 
     # HTTP
     cors_origins: str = "*"

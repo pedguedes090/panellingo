@@ -114,10 +114,27 @@ environment.
 | `LLM_MODEL` | `gpt-4o-mini` | post-edit model |
 | `LLM_API_KEY` | *(empty)* | empty ⇒ post-edit is skipped, Lens output is used as-is |
 | `POST_EDIT_ENABLED` | `true` | kill switch for the LLM |
+| `OCR_ENGINE` | `lens` | `lens` or `vision` — which `OcrEngine` adapter serves `/v1/translate` |
+| `VISION_MODEL` | *(reuses `LLM_MODEL`)* | vision model for `OCR_ENGINE=vision` |
 | `CORS_ORIGINS` | `*` | comma separated |
 
 The post-edit was verified against `agnes-3.0-flash` at `https://apihub.agnes-ai.com/v1`; any
 OpenAI-compatible provider works because only `/chat/completions` is used.
+
+### Two OCR engines
+
+`OCR_ENGINE` picks the `OcrEngine` adapter behind `/v1/translate`:
+
+| Adapter | Name | Needs | Shape |
+|---|---|---|---|
+| `LensOCR` | `lens` | nothing (Google Lens) | one proprietary round trip, OCR + translation |
+| `VisionOcr` | `vision` | `LLM_API_KEY` (+ `VISION_MODEL`) | one chat completion with the crop as a data URL, strict JSON back |
+
+`VisionOcr` exists so the provider is a config change: it posts to any OpenAI-compatible
+`/chat/completions`, asks for `{"regions": [{s, t, box, dir}]}` and normalises whatever comes back
+(pixel boxes are divided by the image size read from the PNG/JPEG header). Its failures — no key,
+HTTP error, unreachable host, a reply with no regions — all surface as `EngineError`, so the API
+answers the same way whichever adapter is behind it.
 
 ## Translation memory
 
@@ -142,7 +159,7 @@ never overwritten by a later post-edit pass.
 ## Tests
 
 ```bash
-cd server && .venv/Scripts/python -m pytest tests -q      # 63 tests
+cd server && .venv/Scripts/python -m pytest tests -q      # 72 tests
 cd server && .venv/Scripts/python -m ruff check src tests
 bash extension/tests/run-harness.sh                        # headless Chrome, 30 checks
 bash extension/tests/run-chrome-load.sh                    # real Chrome + live server, 15 checks
@@ -213,5 +230,5 @@ memory, and treat the server as an optional sync target. Same region contract, s
 A reading aid for pages you already have access to. It does not republish material, does not touch
 DRM, and only sends the crop you selected to the OCR engine.
 
-Known gaps: one bubble per drag (no whole-page pass yet), a single OCR engine (Lens) behind the
-adapter, and the server is local-only — there is no hosted mode yet.
+Known gaps: one bubble per drag (no whole-page pass yet), and the server is local-only — there is
+no hosted mode yet.

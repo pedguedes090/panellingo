@@ -3,6 +3,8 @@ from __future__ import annotations
 from panellingo.core.config import get_settings
 from panellingo.infrastructure.llm import PostEditor
 from panellingo.infrastructure.ocr.lens import LensOCR
+from panellingo.infrastructure.ocr.vision import VisionOcr
+from panellingo.modules.translation.domain.protocols import OcrEngine
 from panellingo.modules.translation.repository.store import TranslationStore
 from panellingo.modules.translation.service.translation_service import TranslationService
 
@@ -25,10 +27,20 @@ def get_post_editor() -> PostEditor:
     return _post_editor
 
 
+def build_engine(name: str | None = None) -> OcrEngine:
+    """Pick the OCR adapter by name; both satisfy the OcrEngine protocol."""
+    choice = (name or get_settings().ocr_engine or "lens").strip().lower()
+    if choice == "vision":
+        return VisionOcr()
+    if choice == "lens":
+        return LensOCR()
+    raise ValueError(f"unknown OCR engine: {choice} (expected 'lens' or 'vision')")
+
+
 def get_translation_service() -> TranslationService:
     global _service
     if _service is None:
-        _service = TranslationService(LensOCR(), get_store(), get_post_editor())
+        _service = TranslationService(build_engine(), get_store(), get_post_editor())
     return _service
 
 

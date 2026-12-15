@@ -35,7 +35,7 @@ jobs:
         run: |
           ruff check src tests
           ruff format --check src tests
-      - name: Test (live provider skipped: no credentials in CI)
+      - name: Test (live provider skipped - no credentials in CI)
         working-directory: server
         run: python -m pytest tests -q -m "not live"
 
@@ -56,6 +56,37 @@ jobs:
           name: renderer-screenshots
           path: extension/tests/out/*.png
           if-no-files-found: ignore
+
+  android:
+    name: android (JVM tests + debug APK)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile/android
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21" # Gradle 8.11.1 refuses JDK 25
+      - uses: android-actions/setup-android@v3
+      - name: SDK packages
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('mobile/android/**/*.gradle.kts', 'mobile/android/gradle/wrapper/gradle-wrapper.properties') }}
+      - name: Unit tests (core + app)
+        run: ./gradlew :core:test test --console=plain
+      - name: Debug APK
+        run: ./gradlew :app:assembleDebug --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: panellingo-debug-apk
+          path: mobile/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
 
   extension-load:
     name: extension in real Chrome + live server

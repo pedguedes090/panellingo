@@ -1,0 +1,28 @@
+# Gradle / Android build output
+.gradle/
+build/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Local machine configuration (SDK path); never commit
+local.properties
+
+# IDE
+.idea/
+*.iml
+*.hprof
+
+# Kotlin / KSP
+.kotlin/
+
+# Test and lint reports
+reports/
+*.exec
+
+# The repository root ignores every directory called `data/` (runtime databases). In this module
+# `.../panellingo/data/` is source code, so re-include it explicitly.
+!app/src/main/kotlin/com/pedguedes/panellingo/data/
+!app/src/main/kotlin/com/pedguedes/panellingo/data/**
+!app/src/test/kotlin/com/pedguedes/panellingo/data/
+!app/src/test/kotlin/com/pedguedes/panellingo/data/**

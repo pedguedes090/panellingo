@@ -1,75 +1,112 @@
-(() => {
-  let overlay = null;
-  let box = null;
-  let selecting = false;
-  let startX = 0;
-  let startY = 0;
-  let onSelectHandler = null;
+'use strict';
 
-  function begin(options) {
-    end();
-    onSelectHandler = (options && options.onSelect) || null;
-    const el = document.createElement('div');
-    el.className = 'mtr-overlay';
-    const selectionBox = document.createElement('div');
-    selectionBox.className = 'mtr-selection';
-    selectionBox.hidden = true;
-    el.appendChild(selectionBox);
-    el.addEventListener('mousedown', onDown);
-    el.addEventListener('contextmenu', (event) => event.preventDefault());
-    document.documentElement.appendChild(el);
-    overlay = el;
-    box = selectionBox;
+(() => {
+  if (window.PanellingoSelection) return;
+
+  const MIN_SIZE = 4;
+  let root = null;
+  let marquee = null;
+  let dragging = false;
+  let origin = { x: 0, y: 0 };
+  let handlers = {};
+
+  function isActive() {
+    return root !== null;
   }
 
-  function end() {
-    overlay = null;
-    box = null;
-    selecting = false;
+  function begin(options = {}) {
+    if (root) return;
+    handlers = { onSelect: options.onSelect, onCancel: options.onCancel };
+    const overlay = document.createElement('div');
+    overlay.className = 'pg-overlay';
+    overlay.setAttribute('role', 'presentation');
+    const box = document.createElement('div');
+    box.className = 'pg-marquee';
+    box.hidden = true;
+    overlay.appendChild(box);
+    overlay.addEventListener('mousedown', onDown);
+    overlay.addEventListener('contextmenu', onRightClick);
+    document.documentElement.appendChild(overlay);
+    root = overlay;
+    marquee = box;
+    window.addEventListener('keydown', onKeyDown, true);
+  }
+
+  function end(reason = 'cancel') {
+    if (!root) return;
+    window.removeEventListener('keydown', onKeyDown, true);
+    window.removeEventListener('mousemove', onMove, true);
+    window.removeEventListener('mouseup', onUp, true);
+    root.remove();
+    root = null;
+    marquee = null;
+    dragging = false;
+    const callback = reason === 'select' ? null : handlers.onCancel;
+    handlers = {};
+    if (callback) callback(reason);
+  }
+
+  function onRightClick(event) {
+    event.preventDefault();
+    event.stopPropagation();
+    end('cancel');
+  }
+
+  function onKeyDown(event) {
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      end('cancel');
+    }
   }
 
   function onDown(event) {
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    selecting = true;
-    startX = event.clientX;
-    startY = event.clientY;
-    if (box) {
-      box.hidden = false;
-      sizeBox(event.clientX, event.clientY);
+    dragging = true;
+    origin = { x: event.clientX, y: event.clientY };
+    if (marquee) {
+      marquee.hidden = false;
+      paint(event.clientX, event.clientY);
     }
     window.addEventListener('mousemove', onMove, true);
     window.addEventListener('mouseup', onUp, true);
   }
 
   function onMove(event) {
-    if (!selecting) return;
+    if (!dragging) return;
     event.preventDefault();
-    sizeBox(event.clientX, event.clientY);
+    paint(event.clientX, event.clientY);
   }
 
-  function sizeBox(x, y) {
-    if (!box) return;
-    box.style.left = Math.min(x, startX) + 'px';
-    box.style.top = Math.min(y, startY) + 'px';
-    box.style.width = Math.abs(x - startX) + 'px';
-    box.style.height = Math.abs(y - startY) + 'px';
+  function paint(x, y) {
+    if (!marquee) return;
+    marquee.style.left = `${Math.min(x, origin.x)}px`;
+    marquee.style.top = `${Math.min(y, origin.y)}px`;
+    marquee.style.width = `${Math.abs(x - origin.x)}px`;
+    marquee.style.height = `${Math.abs(y - origin.y)}px`;
   }
 
   function onUp(event) {
-    if (event.button !== 0) return;
-    window.removeEventListener('mousemove', onMove, true);
-    window.removeEventListener('mouseup', onUp, true);
+    if (!dragging || event.button !== 0) return;
+    dragging = false;
     const rect = {
-      x: Math.min(event.clientX, startX),
-      y: Math.min(event.clientY, startY),
-      w: Math.abs(event.clientX - startX),
-      h: Math.abs(event.clientY - startY)
+      x: Math.min(event.clientX, origin.x),
+      y: Math.min(event.clientY, origin.y),
+      w: Math.abs(event.clientX - origin.x),
+      h: Math.abs(event.clientY - origin.y),
+      scrollX: window.scrollX,
+      scrollY: window.scrollY
     };
-    if (rect.w < 4 || rect.h < 4) return;
-    if (onSelectHandler) onSelectHandler(rect);
+    if (rect.w < MIN_SIZE || rect.h < MIN_SIZE) {
+      if (marquee) marquee.hidden = true;
+      return;
+    }
+    const select = handlers.onSelect;
+    end('select');
+    if (select) select(rect);
   }
 
-  window.MangaSelection = { begin, end };
+  window.PanellingoSelection = { begin, end, isActive, MIN_SIZE };
 })();

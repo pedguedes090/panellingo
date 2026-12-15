@@ -1,22 +1,49 @@
+'use strict';
+
 (() => {
-  async function capture() {
-    const response = await chrome.runtime.sendMessage({ type: 'capture' });
-    if (!response || typeof response !== 'object' || !response.ok) {
-      throw new Error('capture_failed');
-    }
-    return response.dataUrl;
+  if (window.PanellingoApi) return;
+
+  function fail(response) {
+    const error = new Error(response && response.error ? response.error : 'request_failed');
+    error.detail = response && response.detail ? response.detail : '';
+    return error;
   }
 
-  async function translate(image) {
-    const response = await chrome.runtime.sendMessage({ type: 'translate', image });
-    if (!response || typeof response !== 'object') {
-      throw new Error('bad_response');
+  async function send(message) {
+    let response;
+    try {
+      response = await chrome.runtime.sendMessage(message);
+    } catch (error) {
+      const wrapped = new Error('extension_reloaded');
+      wrapped.detail = String(error);
+      throw wrapped;
     }
-    if (response.ok === false) {
-      throw new Error(response.error || 'request_failed');
-    }
-    return response.translation || '';
+    if (!response || typeof response !== 'object') throw new Error('bad_response');
+    if (response.ok === false) throw fail(response);
+    return response;
   }
 
-  window.MangaApi = { capture, translate };
+  const capture = () => send({ type: 'capture' });
+
+  const translate = async (image, options = {}) => {
+    const response = await send({
+      type: 'translate',
+      image,
+      series: options.series,
+      chapter: options.chapter,
+      page: options.page
+    });
+    return { ...response.data, cached: Boolean(response.data.cached) };
+  };
+
+  const updateSegment = async (id, translation, version) => {
+    const response = await send({ type: 'segment:update', id, translation, version });
+    return response.data.segment;
+  };
+
+  const getSettings = async () => (await send({ type: 'settings:get' })).settings;
+  const setSettings = async (patch) => (await send({ type: 'settings:set', patch })).settings;
+  const ping = () => send({ type: 'ping' });
+
+  window.PanellingoApi = { capture, translate, updateSegment, getSettings, setSettings, ping };
 })();

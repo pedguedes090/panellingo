@@ -1,14 +1,20 @@
 {
   "manifest_version": 3,
-  "name": "Manga Region Translator",
+  "name": "Panellingo",
   "version": "1.0.0",
-  "description": "Drag to select a manga region and translate it via a local server.",
+  "description": "Drag a box over any comic panel and read it in your language. Backed by a translation memory that never re-translates the same line twice.",
+  "minimum_chrome_version": "116",
   "action": {
-    "default_title": "Toggle region selection"
+    "default_title": "Panellingo — drag to translate"
   },
   "background": {
     "service_worker": "background.js"
   },
-  "permissions": ["activeTab", "scripting"],
-  "host_permissions": ["http://localhost:8000/*"]
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1:8000/*", "http://localhost:8000/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "options_ui": {
+    "page": "options.html",
+    "open_in_tab": true
+  }
 }

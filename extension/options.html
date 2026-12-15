@@ -1,0 +1,169 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Panellingo — settings</title>
+<style>
+  :root {
+    --bg: #0b0b0f;
+    --surface: #14141b;
+    --surface-2: #1b1b25;
+    --line: #2a2a36;
+    --text: #f2f2f5;
+    --muted: #9a9aa8;
+    --accent: #ff5c8a;
+    --ok: #4ade80;
+    --bad: #ff6b6b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding: 32px 24px 64px;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.55 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  }
+  .wrap { max-width: 760px; margin: 0 auto; }
+  h1 { font-size: 22px; letter-spacing: -0.02em; margin: 0 0 4px; }
+  .tag { font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent); }
+  p.lead { color: var(--muted); margin: 6px 0 26px; }
+  section {
+    background: var(--surface);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 18px;
+  }
+  h2 { font-size: 15px; margin: 0 0 14px; font-weight: 620; }
+  label { display: block; font-size: 12px; color: var(--muted); margin: 12px 0 5px; }
+  input[type="text"], input[type="url"], input[type="number"], select {
+    width: 100%;
+    padding: 9px 11px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+  }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .check { display: flex; align-items: center; gap: 9px; margin-top: 14px; font-size: 13px; color: var(--text); }
+  .check input { width: 15px; height: 15px; accent-color: var(--accent); }
+  .actions { display: flex; gap: 10px; align-items: center; margin-top: 18px; flex-wrap: wrap; }
+  button {
+    padding: 9px 15px;
+    border-radius: 8px;
+    border: 1px solid var(--line);
+    background: var(--surface-2);
+    color: var(--text);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:hover { border-color: #3d3d4e; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #17060c; }
+  button.link { border: 0; background: none; color: var(--muted); padding: 2px 4px; font-weight: 400; }
+  button.link:hover { color: var(--bad); }
+  .status { font-size: 13px; color: var(--muted); }
+  .status.ok { color: var(--ok); }
+  .status.bad { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  .empty { color: var(--muted); font-size: 13px; padding: 10px 0; }
+  code { background: var(--surface-2); border-radius: 4px; padding: 1px 5px; font-size: 12px; }
+  ol { margin: 0; padding-left: 20px; color: var(--muted); font-size: 13px; }
+  li { margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <span class="tag">Panellingo</span>
+  <h1>Settings</h1>
+  <p class="lead">The extension talks to a translation server on your own machine. Nothing else leaves the browser except the crop you select.</p>
+
+  <section>
+    <h2>Server</h2>
+    <label for="serverUrl">Base URL</label>
+    <input id="serverUrl" type="url" spellcheck="false" placeholder="http://127.0.0.1:8000" />
+    <div class="actions">
+      <button id="test" type="button">Test connection</button>
+      <span class="status" id="status">not checked</span>
+    </div>
+    <label for="series">Default series id</label>
+    <input id="series" type="text" spellcheck="false" placeholder="default" />
+    <div class="row">
+      <div>
+        <label for="chapter">Chapter (optional)</label>
+        <input id="chapter" type="number" min="0" step="1" placeholder="—" />
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Rendering</h2>
+    <div class="check">
+      <input id="fidelity" type="checkbox" />
+      <span>Use the colours detected on the page for each bubble instead of the dark panel</span>
+    </div>
+    <div class="check">
+      <input id="showSource" type="checkbox" />
+      <span>Show the original text under every translation by default</span>
+    </div>
+    <div class="actions">
+      <button id="save" class="primary" type="button">Save settings</button>
+      <span class="status" id="saveStatus"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Glossary — <span id="glossarySeries">default</span></h2>
+    <p class="lead" style="margin:0 0 12px;">Terms are injected into the AI post-edit prompt, so a character name stays romanised one way across chapters.</p>
+    <div id="terms"></div>
+    <div class="row">
+      <div>
+        <label for="termSource">Source term</label>
+        <input id="termSource" type="text" spellcheck="false" placeholder="ルフィ" />
+      </div>
+      <div>
+        <label for="termTarget">Translation</label>
+        <input id="termTarget" type="text" spellcheck="false" placeholder="Luffy" />
+      </div>
+    </div>
+    <div class="row">
+      <div>
+        <label for="termPos">Kind</label>
+        <select id="termPos">
+          <option value="">unspecified</option>
+          <option value="character">character</option>
+          <option value="place">place</option>
+          <option value="item">item</option>
+          <option value="skill">skill</option>
+          <option value="honorific">honorific</option>
+        </select>
+      </div>
+      <div>
+        <label for="termAliases">Aliases (comma separated)</label>
+        <input id="termAliases" type="text" spellcheck="false" placeholder="Monkey D. Luffy" />
+      </div>
+    </div>
+    <div class="actions">
+      <button id="addTerm" type="button">Add term</button>
+      <span class="status" id="termStatus"></span>
+    </div>
+  </section>
+
+  <section>
+    <h2>Using it</h2>
+    <ol>
+      <li>Click the Panellingo icon — the page dims and the cursor becomes a crosshair.</li>
+      <li>Drag a box around a bubble. The translation is painted over the bubble itself.</li>
+      <li>Click a translation to peek at the original, double-click to correct it, Esc to close everything.</li>
+      <li>Click the icon again to translate another bubble without losing what is already on screen.</li>
+    </ol>
+    <p class="lead" style="margin:14px 0 0;">Start the server with <code>panellingo serve</code> (or <code>python -m uvicorn panellingo.entrypoints.api:app --port 8000</code>) from the <code>server/</code> directory.</p>
+  </section>
+</div>
+<script src="options.js"></script>
+</body>
+</html>

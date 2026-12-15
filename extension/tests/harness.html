@@ -1,0 +1,243 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Panellingo renderer harness</title>
+<link rel="stylesheet" href="../content.css" />
+<style>
+  html, body { margin: 0; padding: 0; background: #eef0f4; font-family: system-ui, sans-serif; }
+  #page { position: relative; width: 900px; height: 620px; }
+  .bubble {
+    position: absolute;
+    display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 2px solid #222; border-radius: 8px;
+    font-size: 15px; color: #222;
+  }
+  #log {
+    position: fixed; bottom: 0; left: 0; right: 0; max-height: 40vh; overflow: auto;
+    margin: 0; padding: 8px; background: rgba(0,0,0,.86); color: #9df;
+    font: 11px/1.45 ui-monospace, monospace; white-space: pre-wrap;
+  }
+</style>
+</head>
+<body>
+<div id="page">
+  <div class="bubble" id="b1" style="left:60px;top:80px;width:220px;height:90px;">おはよう</div>
+  <div class="bubble" id="b2" style="left:480px;top:320px;width:180px;height:80px;">海賊</div>
+</div>
+<pre id="log"></pre>
+
+<script>
+  window.__results = [];
+  function log(line) {
+    window.__results.push(line);
+    document.getElementById('log').textContent = window.__results.join('\n');
+  }
+  function check(name, condition, detail) {
+    log(`${condition ? 'PASS' : 'FAIL'} ${name}${detail ? ' :: ' + detail : ''}`);
+  }
+
+  // --- chrome.* stub: the content scripts talk to a service worker that is not here.
+  const REGIONS = [
+    {
+      id: 11, source: 'おはよう', translation: 'Chào buổi sáng', status: 'draft', version: 1,
+      cached: false, writing_direction: 'horizontal', alignment: 'left',
+      text_color: '#111111', background_color: '#ffffff',
+      box: { x: 0, y: 0, w: 0.5, h: 0.5, angle: 0 }
+    },
+    {
+      id: 12, source: '海賊', translation: 'Hải tặc — một bản dịch dài hơn để kiểm tra việc tự thu nhỏ chữ', status: 'draft',
+      version: 1, cached: true, writing_direction: 'vertical', alignment: 'right',
+      text_color: '#111111', background_color: '#ffffff',
+      box: { x: 0, y: 0.5, w: 1, h: 0.5, angle: 0 }
+    }
+  ];
+
+  const sent = [];
+  window.chrome = {
+    runtime: {
+      sendMessage: async (message) => {
+        sent.push(message);
+        if (message.type === 'capture') {
+          const canvas = document.createElement('canvas');
+          canvas.width = 1800;
+          canvas.height = 1240;
+          const context = canvas.getContext('2d');
+          context.fillStyle = '#ffffff';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.fillStyle = '#dddddd';
+          context.fillRect(120, 160, 440, 180);
+          context.fillRect(960, 640, 360, 160);
+          return { ok: true, dataUrl: canvas.toDataURL('image/png') };
+        }
+        if (message.type === 'translate') {
+          return {
+            ok: true,
+            data: {
+              source: 'おはよう\n海賊',
+              translation: 'Chào buổi sáng\nHải tặc',
+              engine: 'stub',
+              cached: false,
+              image_width: 400,
+              image_height: 200,
+              regions: REGIONS,
+              timings_ms: { total: 12 }
+            }
+          };
+        }
+        if (message.type === 'segment:update') {
+          return {
+            ok: true,
+            data: { segment: { id: message.id, translation: message.translation, version: 2, status: 'confirmed' } }
+          };
+        }
+        if (message.type === 'settings:get') {
+          return { ok: true, settings: { serverUrl: 'http://127.0.0.1:8000', series: 'harness', chapter: '', fidelity: false, showSource: false } };
+        }
+        if (message.type === 'settings:set') {
+          return { ok: true, settings: { ...{ series: 'harness' }, ...message.patch } };
+        }
+        if (message.type === 'options:open') return { ok: true };
+        return { ok: false, error: 'unknown_message' };
+      },
+      onMessage: { addListener: () => {} }
+    }
+  };
+</script>
+
+<script src="../content/api.js"></script>
+<script src="../content/selection.js"></script>
+<script src="../content/capture.js"></script>
+<script src="../content/render.js"></script>
+<script src="../content/main.js"></script>
+
+<script>
+  const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+  function dragOnMarquee(rect) {
+    const overlay = document.querySelector('.pg-overlay');
+    if (!overlay) return false;
+    overlay.dispatchEvent(new MouseEvent('mousedown', {
+      clientX: rect.x, clientY: rect.y, button: 0, bubbles: true
+    }));
+    window.dispatchEvent(new MouseEvent('mousemove', {
+      clientX: rect.x + rect.w, clientY: rect.y + rect.h, bubbles: true
+    }));
+    window.dispatchEvent(new MouseEvent('mouseup', {
+      clientX: rect.x + rect.w, clientY: rect.y + rect.h, button: 0, bubbles: true
+    }));
+    return true;
+  }
+
+  async function waitFor(predicate, timeout = 3000) {
+    const started = Date.now();
+    while (Date.now() - started < timeout) {
+      const value = predicate();
+      if (value) return value;
+      await sleep(25);
+    }
+    return null;
+  }
+
+  (async () => {
+    await waitFor(() => document.querySelector('.pg-overlay'));
+    check('marquee arms on load', Boolean(document.querySelector('.pg-overlay')));
+
+    const rect = { x: 100, y: 150, w: 200, h: 120 };
+    check('drag starts', dragOnMarquee(rect));
+
+    const firstBox = await waitFor(() => document.querySelector('.pg-box .pg-text'));
+    check('translation rendered', Boolean(firstBox), firstBox ? firstBox.textContent : 'none');
+
+    const groups = document.querySelectorAll('.pg-group');
+    check('one group per selection', groups.length === 1, `${groups.length}`);
+    const group = groups[0];
+    const gRect = group.getBoundingClientRect();
+    check('group anchored at page coords', Math.round(gRect.left) === rect.x && Math.round(gRect.top) === rect.y,
+      `${Math.round(gRect.left)},${Math.round(gRect.top)}`);
+
+    const boxes = group.querySelectorAll('.pg-box');
+    check('one box per region', boxes.length === 2, `${boxes.length}`);
+
+    const first = boxes[0].getBoundingClientRect();
+    const expected = {
+      left: rect.x + 0 * rect.w,
+      top: rect.y + 0 * rect.h,
+      width: 0.5 * rect.w,
+      height: 0.5 * rect.h
+    };
+    check('region 1 geometry mapped from normalised box',
+      Math.abs(first.left - expected.left) <= 1 &&
+      Math.abs(first.top - expected.top) <= 1 &&
+      Math.abs(first.width - expected.width) <= 1 &&
+      Math.abs(first.height - expected.height) <= 1,
+      `${Math.round(first.left)},${Math.round(first.top)} ${Math.round(first.width)}x${Math.round(first.height)}`);
+
+    const second = boxes[1].getBoundingClientRect();
+    check('region 2 fills the lower half',
+      Math.abs(second.top - (rect.y + 0.5 * rect.h)) <= 1 &&
+      Math.abs(second.height - 0.5 * rect.h) <= 1,
+      `${Math.round(second.top)} h${Math.round(second.height)}`);
+
+    check('cached region marked', boxes[1].dataset.cached === '1');
+    check('vertical region widened', boxes[1].dataset.vertical === '1');
+
+    const fontSize = parseFloat(getComputedStyle(boxes[1].querySelector('.pg-text')).fontSize);
+    check('long text shrinks below the default', fontSize < 20, `${fontSize}px`);
+    check('long text still fits', boxes[1].scrollHeight <= boxes[1].clientHeight + 1,
+      `${boxes[1].scrollHeight}/${boxes[1].clientHeight}`);
+
+    const toolbar = document.querySelector('.pg-toolbar');
+    check('toolbar visible', Boolean(toolbar) && !toolbar.hidden);
+    check('toolbar counts lines', toolbar.querySelector('[data-role="count"]').textContent.includes('2'),
+      toolbar.querySelector('[data-role="count"]').textContent);
+    check('series input prefilled', toolbar.querySelector('[data-role="series"]').value === 'harness',
+      toolbar.querySelector('[data-role="series"]').value);
+
+    // click a box: peeks the original
+    boxes[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    check('click reveals source', boxes[0].classList.contains('pg-show-source'));
+
+    // double click: inline edit, then Enter saves through the api
+    boxes[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    const text = boxes[0].querySelector('.pg-text');
+    check('edit mode entered', boxes[0].dataset.editing === '1');
+    text.textContent = 'Bản dịch sửa tay';
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const saved = await waitFor(() => boxes[0].dataset.version === '2');
+    check('edited line saved with new version', Boolean(saved), boxes[0].dataset.version);
+    check('edited line keeps the new text', text.textContent === 'Bản dịch sửa tay', text.textContent);
+
+    // hide / show
+    toolbar.querySelector('[data-act="visible"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    check('hide hides every box', group.classList.contains('pg-hidden'));
+    toolbar.querySelector('[data-act="visible"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    check('show brings them back', !group.classList.contains('pg-hidden'));
+
+    // second selection accumulates
+    window.__panellingo.arm();
+    await waitFor(() => document.querySelector('.pg-overlay'));
+    dragOnMarquee({ x: 500, y: 400, w: 150, h: 90 });
+    const secondGroup = await waitFor(
+      () => document.querySelectorAll('.pg-box .pg-text').length === 4
+        && document.querySelectorAll('.pg-group').length === 2
+    );
+    check('second selection accumulates', Boolean(secondGroup),
+      `${document.querySelectorAll('.pg-group').length}`);
+
+    // Esc clears everything
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    await sleep(30);
+    check('escape clears the overlay', document.querySelectorAll('.pg-group').length === 0 &&
+      !document.querySelector('.pg-toolbar'));
+
+    const failures = window.__results.filter((line) => line.startsWith('FAIL'));
+    log(`SUMMARY ${window.__results.filter((l) => l.startsWith('PASS')).length} passed, ${failures.length} failed`);
+    document.title = failures.length === 0 ? 'HARNESS OK' : `HARNESS FAIL ${failures.length}`;
+  })().catch((error) => {
+    log(`FAIL harness crashed :: ${error && error.stack ? error.stack : error}`);
+    document.title = 'HARNESS CRASH';
+  });
+</script>
+</body>
+</html>

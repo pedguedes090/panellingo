@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>Panellingo overlay preview</title>
+<link rel="stylesheet" href="../content.css" />
+<style>
+  html, body { margin: 0; background: #d9dbe1; font-family: system-ui, sans-serif; }
+  #page { position: relative; width: 1160px; height: 780px; background: #f7f7f9; }
+  .panel {
+    position: absolute; overflow: hidden;
+    background: linear-gradient(160deg, #fdfdfd 0%, #ececf0 55%, #dcdce2 100%);
+    border: 2px solid #26262b;
+  }
+  .art { position: absolute; border-radius: 50%; background: #2b2b31; opacity: .09; }
+  .bubble {
+    position: absolute; display: flex; align-items: center; justify-content: center;
+    background: #fff; border: 2px solid #1f1f24; border-radius: 50%/45%;
+    color: #1f1f24; text-align: center; line-height: 1.2;
+  }
+  .caption { position: absolute; color: #2a2a30; font-size: 13px; letter-spacing: .08em; }
+  .hint { position: absolute; top: 4px; left: 8px; font-size: 11px; color: #6b6b78; }
+</style>
+</head>
+<body>
+<div id="page">
+  <span class="hint">preview — what the extension paints over a page</span>
+
+  <div class="panel" style="left:20px;top:40px;width:540px;height:340px;">
+    <div class="art" style="left:60px;top:120px;width:300px;height:300px;"></div>
+    <div class="bubble" id="b1" style="left:150px;top:70px;width:230px;height:110px;font-size:15px;">おはよう、<br />ルフィ。</div>
+    <div class="bubble" id="b2" style="left:330px;top:210px;width:170px;height:100px;font-size:14px;">この島は<br />危険だ。</div>
+  </div>
+
+  <div class="panel" style="left:580px;top:40px;width:540px;height:340px;">
+    <div class="art" style="left:180px;top:60px;width:340px;height:340px;"></div>
+    <div class="bubble" id="b3" style="left:70px;top:50px;width:130px;height:190px;font-size:14px;">海賊王に<br />俺はなる</div>
+    <div class="bubble" id="b4" style="left:300px;top:210px;width:190px;height:90px;font-size:14px;">もう戻れない</div>
+  </div>
+
+  <div class="panel" style="left:20px;top:400px;width:1100px;height:350px;">
+    <div class="art" style="left:420px;top:60px;width:520px;height:520px;"></div>
+    <div class="caption" style="left:40px;top:24px;">CHAPTER 1044 — THE WARRIOR OF LIBERATION</div>
+    <div class="bubble" id="b5" style="left:90px;top:90px;width:260px;height:120px;font-size:16px;">ドン！！</div>
+    <div class="bubble" id="b6" style="left:120px;top:250px;width:300px;height:110px;font-size:13px;">世界政府は<br />彼を恐れている</div>
+    <div class="bubble" id="b7" style="left:760px;top:170px;width:250px;height:150px;font-size:14px;">これが<br />自由の形だ</div>
+  </div>
+</div>
+
+<script>
+  // No chrome.* needed: paint straight through the renderer with fixed data.
+  const regionsFor = (spec) => spec;
+  const HANDLERS = { onEdit: async () => null, onSeries: () => {}, onOptions: () => {} };
+</script>
+<script src="../content/render.js"></script>
+<script>
+  const render = window.PanellingoRender;
+  render.setHandlers(HANDLERS);
+
+  function boxOf(id) {
+    const rect = document.getElementById(id).getBoundingClientRect();
+    return { x: rect.left + window.scrollX, y: rect.top + window.scrollY, w: rect.width, h: rect.height };
+  }
+
+  // one region covering the whole bubble, exactly how the server reports it
+  function groupFor(id, source, translation, extra = {}) {
+    const anchor = boxOf(id);
+    render.show(anchor, {
+      regions: [{
+        id: Math.floor(Math.random() * 1000),
+        source,
+        translation,
+        status: extra.status || 'draft',
+        version: 1,
+        cached: Boolean(extra.cached),
+        writing_direction: extra.vertical ? 'vertical' : 'horizontal',
+        alignment: 'left',
+        text_color: extra.textColor || '#1f1f24',
+        background_color: '#ffffff',
+        box: { x: 0, y: 0, w: 1, h: 1, angle: 0 }
+      }]
+    });
+  }
+
+  groupFor('b1', 'おはよう、ルフィ。', 'Chào buổi sáng, Luffy.');
+  groupFor('b2', 'この島は危険だ。', 'Hòn đảo này nguy hiểm đấy.');
+  groupFor('b3', '海賊王に俺はなる', 'Tôi sẽ trở thành Vua Hải Tặc!', { vertical: true });
+  groupFor('b4', 'もう戻れない', 'Không quay lại được nữa', { cached: true });
+  groupFor('b5', 'ドン！！', 'ĐÙNG!!');
+  groupFor('b6', '世界政府は彼を恐れている', 'Chính phủ Thế giới đang sợ hắn ta', { status: 'confirmed' });
+  groupFor('b7', 'これが自由の形だ', 'Đây chính là hình dạng của tự do', { cached: true });
+
+  render.setVisible(true);
+  document.querySelectorAll('.pg-group').forEach((group) => group.classList.remove('pg-enter'));
+  document.querySelectorAll('.pg-box').forEach((box) => box.classList.remove('pg-enter'));
+  if (location.search.includes('fidelity')) render.setFidelity(true);
+</script>
+</body>
+</html>

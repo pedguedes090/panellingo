@@ -161,8 +161,8 @@ never overwritten by a later post-edit pass.
 ```bash
 cd server && .venv/Scripts/python -m pytest tests -q      # 72 tests
 cd server && .venv/Scripts/python -m ruff check src tests
-bash extension/tests/run-harness.sh                        # headless Chrome, 30 checks
-bash extension/tests/run-chrome-load.sh                    # real Chrome + live server, 15 checks
+bash extension/tests/run-harness.sh                        # headless Chrome, 33 checks
+bash extension/tests/run-chrome-load.sh                    # real Chrome + live server, 16 checks
 node extension/tests/sse.test.js                           # live-sync frame parser, 9 checks
 ```
 

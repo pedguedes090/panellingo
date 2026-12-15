@@ -267,6 +267,25 @@
     delete liveBox.dataset.editing;
     window.PanellingoRender.clear();
 
+    // load: a dense page, 60 regions in one selection, timed in the page's own clock
+    const many = [];
+    for (let index = 0; index < 60; index += 1) {
+      many.push({
+        id: 1000 + index,
+        source: `source ${index}`,
+        translation: `bản dịch dòng ${index}`,
+        box: { x: (index % 4) * 0.25, y: Math.floor(index / 4) * 0.06, w: 0.24, h: 0.05 }
+      });
+    }
+    // --virtual-time-budget freezes the clock, so this run only proves the DOM work; the
+    // real-clock budget is measured in run-chrome-load.sh, which uses ordinary Chrome.
+    window.PanellingoRender.show({ x: 10, y: 620, w: 400, h: 480 }, { regions: many });
+    const painted = document.querySelectorAll('.pg-box[data-id]').length;
+    check('60 regions render in one pass', painted === 60, `${painted} boxes`);
+    check('every dense box keeps its text', document.querySelector('.pg-box[data-id="1059"] .pg-text').textContent.includes('59'));
+    check('every dense box got a fitted font size', [...document.querySelectorAll('.pg-box[data-id] .pg-text')].every((node) => parseFloat(node.style.fontSize || '0') > 0));
+    window.PanellingoRender.clear();
+
     const failures = window.__results.filter((line) => line.startsWith('FAIL'));
     log(`SUMMARY ${window.__results.filter((l) => l.startsWith('PASS')).length} passed, ${failures.length} failed`);
     document.title = failures.length === 0 ? 'HARNESS OK' : `HARNESS FAIL ${failures.length}`;

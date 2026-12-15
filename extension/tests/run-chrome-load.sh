@@ -141,6 +141,32 @@ for _ in $(seq 1 10); do
 done
 count_zero "server drops the subscriber after stop" "${after:-1}" "subscribers=${after:-?}"
 
+# Real clock. The harness run uses --virtual-time-budget, which freezes Date.now(), so the render
+# budget for a dense page is measured here, in ordinary Chrome, against the same overlay code.
+harness_uri="file:///$(cygpath -m "${root}/extension/tests/harness.html" 2>/dev/null || echo "${root}/extension/tests/harness.html")"
+perf="$(node "${root}/scripts/cdp_capture.mjs" --port 9223 --url "$harness_uri" --wait 1500 --eval "
+(async () => {
+  const render = window.PanellingoRender;
+  if (!render) return { ok: false, reason: 'renderer missing' };
+  const many = [];
+  for (let i = 0; i < 60; i += 1) {
+    many.push({ id: 2000 + i, source: 's' + i, translation: 'dong ' + i,
+      box: { x: (i % 4) * 0.25, y: Math.floor(i / 4) * 0.06, w: 0.24, h: 0.05 } });
+  }
+  const passes = 20;
+  render.show({ x: 0, y: 0, w: 400, h: 300 }, { regions: many });
+  render.clear();
+  const started = Date.now();
+  for (let p = 0; p < passes; p += 1) {
+    render.show({ x: 0, y: 0, w: 400, h: 300 }, { regions: many });
+    render.clear();
+  }
+  const perPass = (Date.now() - started) / passes;
+  return { ok: perPass < 50, perPass: Math.round(perPass * 100) / 100 };
+})()
+" 2>/dev/null | grep -o 'EVAL .*' | tail -1)"
+count_gt "60 regions render under 50ms on a real clock" "$(printf '%s' "${perf}" | grep -c '"ok":true')" "${perf:-no answer}"
+
 echo "--- requests the server saw ---"
 grep -oE '"(GET|POST) /v1/[^"]*"' "${out}/server.log" | sort | uniq -c
 

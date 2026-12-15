@@ -58,6 +58,7 @@ def test_ping(client: TestClient) -> None:
     assert body["engine"] == "stub"
     assert body["post_edit"] is False
     assert body["version"]
+    assert body["subscribers"] == 0  # nothing is listening to /v1/events yet
 
 
 def test_translate_returns_regions(client: TestClient) -> None:

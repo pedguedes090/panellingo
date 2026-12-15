@@ -11,7 +11,7 @@
   const selection = window.PanellingoSelection;
   const render = window.PanellingoRender;
 
-  const state = { settings: null, running: 0, generation: 0 };
+  const state = { settings: null, running: 0, generation: 0, streaming: false };
 
   const ERROR_TEXT = {
     capture_failed: 'Could not capture the tab. Click the page once and try again.',
@@ -48,6 +48,24 @@
     return state.settings;
   }
 
+  // The worker holds the /v1/events stream (a content script cannot read it
+  // cross-origin) and relays each edited segment back here.
+  async function ensureStream() {
+    if (state.streaming) return;
+    state.streaming = true;
+    try {
+      await api.startEvents();
+    } catch (error) {
+      state.streaming = false;
+    }
+  }
+
+  function stopStream() {
+    if (!state.streaming) return;
+    state.streaming = false;
+    api.stopEvents().catch(() => {});
+  }
+
   render.setHandlers({
     onEdit: async (id, translation, version) => {
       try {
@@ -60,6 +78,21 @@
     onSeries: async (series) => {
       state.settings = await api.setSettings({ series });
       render.setSeries(state.settings.series || 'default');
+    },
+    onRefine: async () => {
+      const settings = state.settings || (await loadSettings());
+      try {
+        render.flash('refining…');
+        const result = await api.refine({ series: settings.series || 'default' });
+        await ensureStream();
+        render.flash(
+          result.candidates === 0
+            ? 'nothing to refine'
+            : `refined ${result.updated}/${result.candidates}`
+        );
+      } catch (error) {
+        render.flash(describe(error));
+      }
     },
     onOptions: async () => {
       try {
@@ -86,6 +119,7 @@
       if (generation !== state.generation) return; // cleared while we were waiting
       render.cancelPending(pending);
       render.show(anchor, result);
+      ensureStream();
     } catch (error) {
       if (generation !== state.generation) return;
       render.cancelPending(pending);
@@ -98,6 +132,7 @@
   function clearAll() {
     state.generation += 1;
     render.clear();
+    stopStream();
   }
 
   function arm() {
@@ -132,9 +167,24 @@
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
-    if (message && message.type === 'settings:changed') {
+    if (!message || typeof message.type !== 'string') return false;
+    if (message.type === 'settings:changed') {
       loadSettings().then(() => sendResponse({ ok: true }));
       return true;
+    }
+    if (message.type === 'segment:changed') {
+      render.applyRemote(message.segmentId, message.translation, message.version);
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message.type === 'stream:state') {
+      state.streaming = Boolean(message.running);
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message.type === 'refined') {
+      sendResponse({ ok: true });
+      return false;
     }
     return false;
   });

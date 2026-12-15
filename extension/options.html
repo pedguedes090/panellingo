@@ -101,6 +101,19 @@
   </section>
 
   <section>
+    <h2>AI post-edit</h2>
+    <p class="lead" style="margin:0 0 12px;">Re-run the model over every stored draft for this series. Use it after the glossary or the tone changed; confirmed lines are left alone unless you force it.</p>
+    <div class="actions">
+      <button id="refine" type="button">Refine series</button>
+      <label class="check" style="margin:0 0 0 12px;">
+        <input id="refineForce" type="checkbox" />
+        <span>include confirmed lines</span>
+      </label>
+      <span class="status" id="refineStatus"></span>
+    </div>
+  </section>
+
+  <section>
     <h2>Rendering</h2>
     <div class="check">
       <input id="fidelity" type="checkbox" />

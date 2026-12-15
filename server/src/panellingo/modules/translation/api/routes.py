@@ -34,6 +34,7 @@ async def ping(service: TranslationService = Depends(get_translation_service)) -
         "version": __version__,
         "engine": service.engine_name,
         "post_edit": service.post_edit_enabled,
+        "subscribers": bus.subscribers,
     }
 
 

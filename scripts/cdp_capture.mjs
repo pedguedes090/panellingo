@@ -19,6 +19,9 @@
 //   node scripts/cdp_capture.mjs --port 9223 --url https://example.com --html out.html
 //       plain navigation, for ordinary pages
 //
+//   add --eval "<expression>" to any of the above to run JS in the resolved page and print
+//   "EVAL {json}"; awaitPromise is on, so an async expression resolves before it prints.
+//
 // Why --find exists: component extensions (Gemini in Chrome and friends) also register a
 // background.js service worker, so matching on "/background.js" picks the wrong extension.
 // The manifest name is the only reliable discriminator.
@@ -50,6 +53,7 @@ const [width, height] = (args.get('size') || '900x1240').split('x').map(Number);
 const viaSw = args.get('via-sw') === true;
 const findOnly = typeof args.get('find') === 'string' ? args.get('find') : null;
 const loadPath = typeof args.get('load-unpacked') === 'string' ? args.get('load-unpacked') : null;
+const evalJs = typeof args.get('eval') === 'string' ? args.get('eval') : null;
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -253,6 +257,19 @@ async function main() {
         captureBeyondViewport: true
       });
       writeFileSync(outPng, Buffer.from(data, 'base64'));
+    }
+
+    if (evalJs) {
+      // Escape hatch for tests: run an expression in the page and print its JSON.
+      const { result = {} } = await connection.send('Runtime.evaluate', {
+        expression: evalJs,
+        awaitPromise: true,
+        returnByValue: true
+      });
+      const payload = result.exceptionDetails
+        ? { error: result.exceptionDetails.text || 'exception' }
+        : { value: result.value === undefined ? null : result.value };
+      console.log(`EVAL ${JSON.stringify(payload)}`);
     }
 
     const title = await connection.send('Runtime.evaluate', {

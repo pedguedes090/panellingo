@@ -12,6 +12,8 @@
     onEdit: null,
     onSeries: null,
     onOptions: null,
+    onRefine: null,
+    flashTimer: null,
     series: ''
   };
 
@@ -26,6 +28,7 @@
       '<button type="button" data-act="source" title="Show the original text">src</button>',
       '<button type="button" data-act="visible" title="Hide or show the translations">hide</button>',
       '<input class="pg-series" data-role="series" spellcheck="false" title="Series id (scopes the glossary and cache)" />',
+      '<button type="button" data-act="refine" title="Re-run the AI post-edit over this series">ai</button>',
       '<button type="button" data-act="options" title="Open settings">set</button>',
       '<button type="button" data-act="close" title="Close everything (Esc)">&times;</button>'
     ].join('');
@@ -54,9 +57,28 @@
       setVisible(!state.visible);
     } else if (action === 'close') {
       clear();
+    } else if (action === 'refine' && state.onRefine && !button.disabled) {
+      button.disabled = true;
+      Promise.resolve(state.onRefine()).finally(() => {
+        button.disabled = false;
+      });
     } else if (action === 'options' && state.onOptions) {
       state.onOptions();
     }
+  }
+
+  // Short-lived status on the count chip: "refining 12 lines" and friends.
+  function flash(text) {
+    const bar = state.toolbar;
+    if (!bar) return;
+    const chip = bar.querySelector('[data-role="count"]');
+    if (!chip) return;
+    chip.textContent = text;
+    if (state.flashTimer) clearTimeout(state.flashTimer);
+    state.flashTimer = setTimeout(() => {
+      state.flashTimer = null;
+      updateToolbar();
+    }, 3000);
   }
 
   function placeToolbar() {
@@ -445,6 +467,47 @@
     if (handlers.onEdit) state.onEdit = handlers.onEdit;
     if (handlers.onSeries) state.onSeries = handlers.onSeries;
     if (handlers.onOptions) state.onOptions = handlers.onOptions;
+    if (handlers.onRefine) state.onRefine = handlers.onRefine;
+  }
+
+  // ------------------------------------------------------------- live update
+  // The server fans segment edits out over SSE; a box painted from a stale
+  // translation has to follow. A box the user is typing in keeps their text.
+  function applyRemote(segmentId, translation, version) {
+    const id = Number(segmentId);
+    const text = typeof translation === 'string' ? translation.trim() : '';
+    if (!Number.isFinite(id) || text === '') return 0;
+    const nextVersion = Number.isFinite(Number(version)) && Number(version) >= 1 ? Math.round(Number(version)) : null;
+    let touched = 0;
+
+    for (const record of state.groups) {
+      if (record.pending || record.error) continue;
+      for (const region of record.regions) {
+        if (!region || Number(region.id) !== id) continue;
+        region.translation = text;
+        if (nextVersion !== null) region.version = nextVersion;
+        region.cached = false;
+      }
+    }
+
+    for (const box of document.querySelectorAll('.pg-box')) {
+      if (Number(box.dataset.id) !== id) continue;
+      box.dataset.cached = '0';
+      if (nextVersion !== null) box.dataset.version = String(nextVersion);
+      if (box.dataset.editing === '1') continue;
+      const node = box.querySelector('.pg-text');
+      if (!node) continue;
+      node.textContent = text;
+      box.dataset.remote = '1';
+      touched += 1;
+      fitText(box);
+      setTimeout(() => {
+        delete box.dataset.remote;
+      }, 1400);
+    }
+
+    if (touched > 0) updateToolbar();
+    return touched;
   }
 
   function clear() {
@@ -474,6 +537,7 @@
     resolvePending,
     cancelPending,
     showError,
+    applyRemote,
     clear,
     count,
     restyle,
@@ -481,6 +545,7 @@
     setShowSource,
     setFidelity,
     setSeries,
-    setHandlers
+    setHandlers,
+    flash
   };
 })();

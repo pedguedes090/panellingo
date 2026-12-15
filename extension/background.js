@@ -1,3 +1,5 @@
+importScripts('lib/sse.js');
+
 const DEFAULT_SETTINGS = {
   serverUrl: 'http://127.0.0.1:8000',
   series: 'default',
@@ -108,6 +110,14 @@ async function handle(message, sender) {
       return addTerm(message.term);
     case 'terms:delete':
       return deleteTerm(message.id);
+    case 'refine':
+      return refineSeries(message);
+    case 'events:start':
+      return startEvents();
+    case 'events:stop':
+      return stopEvents();
+    case 'events:state':
+      return { ok: true, running: Boolean(eventController), errors: eventState.errors };
     case 'ping':
       return ping();
     case 'options:open':
@@ -206,4 +216,107 @@ async function deleteTerm(id) {
 
 async function ping() {
   return request('/v1/ping', { method: 'GET' });
+}
+
+async function refineSeries(message) {
+  const settings = await getSettings();
+  const series = (message.series || settings.series || 'default').trim() || 'default';
+  const body = { series_id: series, force: Boolean(message.force) };
+  const chapter = Number.parseInt(message.chapter === '' || message.chapter == null ? settings.chapter : message.chapter, 10);
+  if (Number.isFinite(chapter)) body.chapter = chapter;
+  const result = await request('/v1/refine', { method: 'POST', body: JSON.stringify(body) });
+  if (!result.ok) return result;
+  await broadcast({ type: 'refined', updated: result.data.updated, candidates: result.data.candidates });
+  return { ok: true, updated: result.data.updated, candidates: result.data.candidates };
+}
+
+// ----------------------------------------------------------------- live sync
+// A MV3 service worker has no EventSource, and a content script cannot open one
+// cross-origin without CORS, so the worker keeps the stream and fans frames out
+// to every tab through chrome.tabs.sendMessage.
+
+const STREAM_RETRY_MS = 3000;
+const STREAM_MAX_RETRY_MS = 60000;
+const eventState = { errors: 0, lastEvent: null };
+let eventController = null;
+
+async function broadcast(payload) {
+  const tabs = await chrome.tabs.query({}).catch(() => []);
+  await Promise.all(
+    tabs.map((tab) =>
+      typeof tab.id === 'number'
+        ? chrome.tabs.sendMessage(tab.id, payload).catch(() => undefined)
+        : undefined
+    )
+  );
+}
+
+async function startEvents() {
+  if (eventController) return { ok: true, running: true };
+  const { serverUrl } = await getSettings();
+  const controller = new AbortController();
+  eventController = controller;
+  runStream(serverUrl.replace(/\/+$/, ''), controller);
+  return { ok: true, running: true };
+}
+
+function stopEvents() {
+  if (eventController) {
+    eventController.abort();
+    eventController = null;
+  }
+  return { ok: true, running: false };
+}
+
+async function runStream(base, controller) {
+  let backoff = STREAM_RETRY_MS;
+  while (!controller.signal.aborted) {
+    try {
+      const response = await fetch(`${base}/v1/events`, {
+        headers: { Accept: 'text/event-stream' },
+        signal: controller.signal,
+        cache: 'no-store'
+      });
+      if (!response.ok || !response.body) throw new Error(`http_${response.status}`);
+      backoff = STREAM_RETRY_MS;
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      const parser = PanellingoSse.createParser((message) => onStreamEvent(message));
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        parser.feed(decoder.decode(value, { stream: true }));
+      }
+      parser.end();
+    } catch (error) {
+      if (controller.signal.aborted) break;
+      eventState.errors += 1;
+      dbg('stream ended', error);
+    }
+    if (controller.signal.aborted) break;
+    await new Promise((resolve) => setTimeout(resolve, backoff));
+    backoff = Math.min(backoff * 2, STREAM_MAX_RETRY_MS);
+  }
+  if (eventController === controller) eventController = null;
+  await broadcast({ type: 'stream:state', running: false });
+}
+
+function onStreamEvent(message) {
+  if (!message || message.event === 'ping') return;
+  let payload;
+  try {
+    payload = JSON.parse(message.data || '{}');
+  } catch (error) {
+    dbg('bad event payload', message.data);
+    return;
+  }
+  eventState.lastEvent = message.event;
+  if (message.event === 'segment') {
+    broadcast({
+      type: 'segment:changed',
+      segmentId: Number(payload.segment_id),
+      translation: typeof payload.translation === 'string' ? payload.translation : '',
+      version: Number(payload.version) || 1
+    }).catch((error) => dbg('broadcast failed', error));
+  }
 }

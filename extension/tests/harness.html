@@ -242,6 +242,31 @@
     if (straight) check('straight box is not rotated', !straight.style.transform, straight.style.transform || 'none');
     window.PanellingoRender.clear();
 
+    // live SSE update: an edited segment arrives from /v1/events via the worker
+    window.PanellingoRender.show(
+      { x: 40, y: 560, w: 140, h: 40 },
+      {
+        regions: [
+          { id: 501, source: 'a', translation: 'cho sua', box: { x: 0, y: 0, w: 1, h: 1 }, version: 1 },
+          { id: 502, source: 'b', translation: 'giu nguyen', box: { x: 0, y: 0, w: 1, h: 1 }, version: 1 }
+        ]
+      }
+    );
+    const touched = window.PanellingoRender.applyRemote(501, 'ban moi tu server', 3);
+    const liveBox = document.querySelector('.pg-box[data-id="501"]');
+    const liveText = liveBox.querySelector('.pg-text');
+    const otherText = document.querySelector('.pg-box[data-id="502"] .pg-text');
+    check('applyRemote rewrites the matching line', liveText.textContent === 'ban moi tu server', liveText.textContent);
+    check('applyRemote bumps the stored version', liveBox.dataset.version === '3', liveBox.dataset.version);
+    check('applyRemote reports one box', touched === 1, String(touched));
+    check('applyRemote leaves other lines alone', otherText.textContent === 'giu nguyen', otherText.textContent);
+    check('applyRemote ignores an unknown id', window.PanellingoRender.applyRemote(999, 'x', 2) === 0);
+    liveBox.dataset.editing = '1';
+    window.PanellingoRender.applyRemote(501, 'khong duoc de', 4);
+    check('applyRemote never overwrites a line being typed', liveText.textContent === 'ban moi tu server', liveText.textContent);
+    delete liveBox.dataset.editing;
+    window.PanellingoRender.clear();
+
     const failures = window.__results.filter((line) => line.startsWith('FAIL'));
     log(`SUMMARY ${window.__results.filter((l) => l.startsWith('PASS')).length} passed, ${failures.length} failed`);
     document.title = failures.length === 0 ? 'HARNESS OK' : `HARNESS FAIL ${failures.length}`;

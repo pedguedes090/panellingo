@@ -108,6 +108,38 @@ count_gt "CJK source rendered in that row" "$(grep -c 'ルフィ' "${out}/option
 count_gt "translation rendered in that row" "$(grep -c '>Luffy<' "${out}/options.html")" "row content"
 count_zero "no glossary error banner" "$(grep -c 'Could not load terms' "${out}/options.html")"
 count_gt "options screenshot written" "$([ -s "${out}/options.png" ] && echo 1 || echo 0)" "${out}/options.png"
+count_gt "refine control rendered" "$(grep -c 'id="refine"' "${out}/options.html")" "AI post-edit button"
+
+# The worker is the only context that can hold a cross-origin event stream, and /v1/ping reports
+# how many clients are attached to /v1/events — which makes the connection observable from here.
+eval_in_page() {
+  node "${root}/scripts/cdp_capture.mjs" --port 9223 --via-sw --name Panellingo \n    --wait 900 --eval "$1" 2>/dev/null | grep -o 'EVAL .*' | tail -1
+}
+subscribers() {
+  curl -s --max-time 2 http://127.0.0.1:8000/v1/ping | grep -o '"subscribers":[0-9]*' | cut -d: -f2
+}
+
+started="$(eval_in_page "chrome.runtime.sendMessage({type:'events:start'})")"
+count_gt "worker starts the live-sync stream" "$(printf '%s' "${started}" | grep -c '"running":true')" "${started:-no answer}"
+
+subs=0
+for _ in $(seq 1 20); do
+  subs="$(subscribers)"
+  [ "${subs:-0}" -gt 0 ] && break
+  sleep 0.5
+done
+count_gt "server sees the subscriber open" "${subs:-0}" "subscribers=${subs:-0}"
+
+stopped="$(eval_in_page "chrome.runtime.sendMessage({type:'events:stop'})")"
+count_gt "worker stops the stream on request" "$(printf '%s' "${stopped}" | grep -c '"running":false')" "${stopped:-no answer}"
+
+after=""
+for _ in $(seq 1 10); do
+  after="$(subscribers)"
+  [ "${after:-1}" = "0" ] && break
+  sleep 0.3
+done
+count_zero "server drops the subscriber after stop" "${after:-1}" "subscribers=${after:-?}"
 
 echo "--- requests the server saw ---"
 grep -oE '"(GET|POST) /v1/[^"]*"' "${out}/server.log" | sort | uniq -c

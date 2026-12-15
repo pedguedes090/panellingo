@@ -114,6 +114,41 @@ async function test() {
   }
 }
 
+async function refine() {
+  const status = el('refineStatus');
+  const button = el('refine');
+  button.disabled = true;
+  setStatus(status, 'refining…');
+  try {
+    const response = await send({
+      type: 'refine',
+      series: (el('series').value || '').trim() || 'default',
+      chapter: el('chapter').value.trim(),
+      force: el('refineForce').checked
+    });
+    setStatus(
+      status,
+      response.candidates === 0
+        ? 'nothing to refine — no drafts stored yet'
+        : `updated ${response.updated} of ${response.candidates} lines`,
+      'ok'
+    );
+    await loadTerms();
+  } catch (error) {
+    setStatus(
+      status,
+      error.message === 'http_404'
+        ? 'post-edit is off — no LLM credentials on the server'
+        : error.message === 'server_unreachable'
+          ? 'unreachable — is the server running?'
+          : `failed: ${error.message}`,
+      'bad'
+    );
+  } finally {
+    button.disabled = false;
+  }
+}
+
 async function loadTerms() {
   const container = el('terms');
   const series = (el('series').value || '').trim() || 'default';
@@ -202,6 +237,7 @@ async function addTerm() {
   fill(await loadSettings());
   el('save').addEventListener('click', save);
   el('test').addEventListener('click', test);
+  el('refine').addEventListener('click', refine);
   el('addTerm').addEventListener('click', addTerm);
   el('series').addEventListener('change', loadTerms);
   await loadTerms();

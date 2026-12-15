@@ -45,5 +45,28 @@
   const setSettings = async (patch) => (await send({ type: 'settings:set', patch })).settings;
   const ping = () => send({ type: 'ping' });
 
-  window.PanellingoApi = { capture, translate, updateSegment, getSettings, setSettings, ping };
+  const refine = async (options = {}) => {
+    const response = await send({
+      type: 'refine',
+      series: options.series,
+      chapter: options.chapter,
+      force: Boolean(options.force)
+    });
+    return { updated: response.updated, candidates: response.candidates };
+  };
+
+  const startEvents = () => send({ type: 'events:start' });
+  const stopEvents = () => send({ type: 'events:stop' });
+
+  window.PanellingoApi = {
+    capture,
+    translate,
+    updateSegment,
+    getSettings,
+    setSettings,
+    ping,
+    refine,
+    startEvents,
+    stopEvents
+  };
 })();

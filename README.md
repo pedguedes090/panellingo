@@ -142,15 +142,18 @@ never overwritten by a later post-edit pass.
 ## Tests
 
 ```bash
-cd server && .venv/Scripts/python -m pytest tests -q      # 54 tests
+cd server && .venv/Scripts/python -m pytest tests -q      # 63 tests
 cd server && .venv/Scripts/python -m ruff check src tests
-bash extension/tests/run-harness.sh                        # headless Chrome, 23 checks
-bash extension/tests/run-chrome-load.sh                    # real Chrome + live server, 11 checks
+bash extension/tests/run-harness.sh                        # headless Chrome, 30 checks
+bash extension/tests/run-chrome-load.sh                    # real Chrome + live server, 15 checks
+node extension/tests/sse.test.js                           # live-sync frame parser, 9 checks
 ```
 
 `run-chrome-load.sh` loads the unpacked extension through CDP, has its service worker open the
 options page, and asserts a glossary term seeded over HTTP comes back rendered — so manifest
-validity, host permission, transport and UTF-8 are covered end to end. `scripts/cdp_capture.mjs` is
+validity, host permission, transport and UTF-8 are covered end to end. It then opens and closes the
+`/v1/events` stream through the worker and watches `/v1/ping`'s `subscribers` count go 1 → 0, which
+is the only way to observe a long-lived stream from outside Chrome. `scripts/cdp_capture.mjs` is
 the small CDP helper it uses (headless Chrome will not open a `chrome-extension://` URL any other
 way).
 

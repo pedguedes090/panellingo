@@ -1,71 +1,190 @@
-# chromelen
+# Panellingo
 
-Tiện ích dịch truyện tranh (manga / manhwa / manhua) — capture vùng chọn, OCR + dịch qua Google Lens, hiển thị overlay.
+Drag a box over any comic panel and read it in your language. The browser paints each translated
+line back over the bubble it came from, and every line lands in a translation memory so the same
+line is never translated twice.
 
-## Cấu trúc
+Chrome / Edge 116+ · Manifest V3 · server runs on your own machine.
 
 ```
-chromelen/
-├── SPEC.md                  # đặc tả hệ thống + lộ trình
-├── server/                  # FastAPI + engine OCR
-│   ├── app/
-│   │   ├── main.py          # API endpoints
-│   │   └── engines/lens.py  # wrapper Google Lens
-│   ├── tests/
-│   ├── pyproject.toml
-│   └── .venv/
-└── extension/               # Chrome extension (MV3)
-    ├── manifest.json
-    ├── background.js        # service worker: capture + gọi API
-    ├── content.js           # chọn vùng + render overlay
-    └── content.css
+[content script]  drag, crop, render the overlay
+       │  message
+[service worker]  captureVisibleTab + the only HTTP call
+       │  POST /v1/translate
+[FastAPI server]  cache → OCR/translate → LLM post-edit → SQLite translation memory
+       │
+[Google Lens]  OCR + translation, per text region with geometry
 ```
 
-## Chạy server
+## What actually happens on one drag
+
+1. The content script dims the page, you drag a marquee, and it crops that rect out of the
+   screenshot (`chrome.tabs.captureVisibleTab`, device pixels → CSS pixels by measuring the image).
+2. The crop goes to the server as base64. The server hashes it and checks the translation memory.
+3. On a miss it calls Google Lens, which returns one block per text region: source text, translation,
+   normalised box (`x, y, w, h`, `angle`), writing direction, alignment and the detected colours.
+4. Each region is looked up again by normalised text (so a line seen in chapter 3 is free in chapter
+   40), then the misses go through the LLM post-edit in one batched call with the series glossary and
+   the style settings injected.
+5. Everything is stored per region and returned. The extension positions one box per region over the
+   selection with `left/top/width/height` percentages, sizes the text to fit, and lets you peek at the
+   original (click), correct it (double-click, optimistic versioning), hide or close it.
+
+## Quick start
+
+Server (Python 3.10+):
 
 ```bash
 cd server
-.venv/Scripts/python.exe -m uvicorn app.entrypoints.api:app --port 8000
+python -m venv .venv
+.venv/Scripts/python -m pip install -e ".[dev]"     # Windows; .venv/bin/python elsewhere
+cp .env.example .env                                # optional: LLM post-edit credentials
+.venv/Scripts/python -m panellingo.entrypoints.cli serve --port 8000
+# or: .venv/Scripts/python -m uvicorn panellingo.entrypoints.api:app --port 8000
 ```
 
-Server chạy tại `http://127.0.0.1:8000`:
-- `GET /v1/ping` — health check
-- `POST /v1/translate` — body `{"image": "<base64 PNG>", "series_id": "..."}` → `{"source", "translation", "engine", "cached"}`
-- `GET /v1/segments?series_id=&since=` — đồng bộ bản dịch giữa các client
-- `PATCH /v1/segments/{id}` — sửa bản dịch (kèm version, conflict → 409)
-- `GET/POST /v1/terms` — bảng thuật ngữ (glossary)
-- `GET /v1/stats` — thống kê
-- `GET /v1/export` — xuất dataset JSONL
+Extension:
 
-## Cấu hình (env)
+1. `chrome://extensions` → enable **Developer mode** → **Load unpacked** → pick `extension/`.
+2. Click the Panellingo icon, drag a box around a bubble.
+3. Click the icon again to translate another bubble without losing what is on screen. Esc closes everything.
 
-| Biến | Mặc định | Chức năng |
+The options page (right-click the icon → Options) holds the server URL, default series, render mode,
+a connection test and the glossary editor.
+
+## API
+
+| Method | Path | Purpose |
 |---|---|---|
-| `DB_PATH` | `chromelen.db` | Đường dẫn SQLite |
-| `LLM_API_KEY` | *(trống)* | Key AI post-edit — không có thì dùng bản dịch Lens thẳng |
-| `LLM_BASE_URL` | `https://api.openai.com/v1` | Endpoint API tương thích OpenAI |
-| `LLM_MODEL` | `gpt-4o-mini` | Model post-edit |
+| GET | `/v1/ping` | health, engine name, whether post-edit is configured |
+| POST | `/v1/translate` | `{image, series_id, chapter?, page?, pad?}` → regions with geometry |
+| GET | `/v1/segments` | `?series_id&chapter&since&limit` |
+| GET | `/v1/segments/{id}` | one segment |
+| GET | `/v1/segments/{id}/history` | previous versions of an edited line |
+| PATCH | `/v1/segments/{id}` | `{translation, version}` — 409 on a stale version |
+| POST | `/v1/refine` | `{series_id, chapter?, force?}` — re-run post-edit over stored drafts |
+| GET/POST | `/v1/terms` · DELETE `/v1/terms/{id}` | glossary, with aliases |
+| GET/POST | `/v1/settings` | per user / per series key-value settings |
+| GET/POST | `/v1/series` | series registry with segment counts |
+| GET | `/v1/stats` | counts, cache hit rate, glossary hit rate |
+| GET | `/v1/export?format=jsonl\|coco` | dataset export |
+| GET | `/v1/events` | server-sent events: `segment`, `translated` |
 
-Cache hoạt động ngay không cần key: lần 2 dịch cùng ảnh trả về trong vài ms.
+`POST /v1/translate` response, abbreviated:
 
-## Load extension
+```json
+{
+  "source": "おはよう",
+  "translation": "Chào buổi sáng",
+  "engine": "lens",
+  "cached": false,
+  "image_width": 400,
+  "image_height": 120,
+  "timings_ms": {"total": 906.0, "ocr": 390.0, "refine": 516.0},
+  "regions": [
+    {
+      "id": 1,
+      "source": "おはよう",
+      "translation": "Chào buổi sáng",
+      "box": {"x": 0.045, "y": 0.342, "w": 0.183, "h": 0.083, "angle": -0.004},
+      "writing_direction": "horizontal",
+      "alignment": "left",
+      "text_color": "#2d2d2d",
+      "background_color": "#ffffff",
+      "status": "refined",
+      "version": 1,
+      "cached": false
+    }
+  ]
+}
+```
 
-1. Mở `chrome://extensions`
-2. Bật **Developer mode**
-3. **Load unpacked** → chọn thư mục `extension/`
+## Configuration
 
-## Dùng
+Environment variables, prefix `PANELLINGO_`, read from `server/.env`, `server/../.env` or the real
+environment.
 
-1. Bấm icon extension trên trang cần dịch
-2. Kéo chuột chọn vùng chứa text
-3. Bản dịch hiện trong panel — Esc để đóng
+| Variable | Default | Meaning |
+|---|---|---|
+| `DB_PATH` | `panellingo.db` | SQLite file (WAL enabled) |
+| `TARGET_LANGUAGE` | `vi` | output language |
+| `OCR_LANGUAGE` | *(auto)* | force the source language |
+| `REGION_PADDING` | `1.0` | grow each OCR box before storing it |
+| `LLM_BASE_URL` | `https://api.openai.com/v1` | any OpenAI-compatible endpoint |
+| `LLM_MODEL` | `gpt-4o-mini` | post-edit model |
+| `LLM_API_KEY` | *(empty)* | empty ⇒ post-edit is skipped, Lens output is used as-is |
+| `POST_EDIT_ENABLED` | `true` | kill switch for the LLM |
+| `CORS_ORIGINS` | `*` | comma separated |
 
-## Yêu cầu
+The post-edit was verified against `agnes-3.0-flash` at `https://apihub.agnes-ai.com/v1`; any
+OpenAI-compatible provider works because only `/chat/completions` is used.
 
-- Python 3.10+
-- Chrome/Edge
-- Kết nối mạng (Lens API gọi ra ngoài)
+## Translation memory
 
-## API của Lens
+Two levels, both per text region rather than per screenshot:
 
-Endpoint `lens.google.com/v3/upload` — miễn phí, không cần key, quota giới hạn theo IP.
+- **image hash** — the same crop returns the stored geometry and translations immediately (measured
+  at 0 ms, no OCR call).
+- **normalised source text** — `NFKC`, trimmed, lower-cased. Same series first, then any series, so a
+  line translated once anywhere is reused. Confirmed (hand-edited) lines win over drafts.
+
+Schema: `series → images → segments`, plus `segment_history` (every hand edit is kept), `terms`,
+`term_aliases`, `settings`, `metrics`. A v1 database is migrated in place and kept as
+`segments_legacy`.
+
+## Glossary and post-edit
+
+Terms are per series (or global with `series_id: ""`), with aliases. They are injected into the
+post-edit prompt as `source -> target`, together with the effective settings (`tone`, `sfx_style`, …)
+resolved as: defaults < global < series < user. Hand-edited segments are marked `confirmed` and are
+never overwritten by a later post-edit pass.
+
+## Tests
+
+```bash
+cd server && .venv/Scripts/python -m pytest tests -q      # 54 tests
+cd server && .venv/Scripts/python -m ruff check src tests
+bash extension/tests/run-harness.sh                        # headless Chrome, 23 checks
+```
+
+The server suite covers the store (schema, migration, history, precedence, export), the Lens region
+builder (geometry, direction, colours, pixel fallback), the service (both cache levels, padding,
+refine) and the API. `pytest -m live` additionally hits the real provider and is skipped without
+credentials.
+
+The extension harness (`extension/tests/harness.html`) loads the real content scripts against a
+stubbed `chrome.*`, drives a drag, and asserts box geometry, text fitting, the edit round-trip,
+hide/show, accumulation and Esc. `extension/tests/preview.html` renders both overlay modes for
+eyeballing; screenshots land in `extension/tests/out/`.
+
+## Layout
+
+```
+panellingo/
+├── server/
+│   └── src/panellingo/
+│       ├── entrypoints/      api.py (FastAPI factory), cli.py (serve/translate/stats/export)
+│       ├── core/            config, exceptions, events (SSE bus)
+│       ├── infrastructure/  ocr/lens.py (adapter), llm.py (post-edit)
+│       └── modules/translation/
+│           ├── domain/      Box, EngineRegion, TextRegion, protocols
+│           ├── service/     the use case: cache, refine, store
+│           ├── repository/  store.py (schema v2, SQLite)
+│           └── api/         routes, schemas
+├── extension/
+│   ├── background.js        capture + transport + settings
+│   ├── content/             api, selection, capture, render, main
+│   ├── options.html|js      settings and glossary editor
+│   └── tests/               harness.html, preview.html, run-harness.sh
+├── site/                    landing page + packaged extension zip
+├── deck/                    pitch deck (html → pdf)
+└── docs/ARCHITECTURE.md
+```
+
+## Scope
+
+A reading aid for pages you already have access to. It does not republish material, does not touch
+DRM, and only sends the crop you selected to the OCR engine.
+
+Known gaps: one bubble per drag (no whole-page pass yet), a single OCR engine (Lens) behind the
+adapter, and the server is local-only — there is no hosted mode yet.

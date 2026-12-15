@@ -220,15 +220,16 @@
       <div class="card">
         <span class="step-num">3</span>
         <h3>Drag on a page</h3>
-        <p>Click the extension icon, drag a box around a bubble, release. The translation appears under the box. Esc or the close button dismisses it.</p>
+        <p>Click the extension icon, drag a box around a bubble, release. The translation lands on the bubble itself. Esc closes everything, the icon starts another selection.</p>
       </div>
     </div>
     <div style="margin-top:26px;">
       <pre><span class="c"># 1. clone the repo, then:</span>
 cd server
 python -m venv .venv
-.venv/Scripts/python -m pip install -e .      <span class="c"># Windows (use .venv/bin/python on macOS/Linux)</span>
-.venv/Scripts/python -m uvicorn app.entrypoints.api:app --port 8000</pre>
+.venv/Scripts/python -m pip install -e ".[dev]"   <span class="c"># Windows (use .venv/bin/python on macOS/Linux)</span>
+cp .env.example .env                              <span class="c"># optional: key for the AI post-edit</span>
+.venv/Scripts/python -m panellingo.entrypoints.cli serve --port 8000</pre>
       <p class="demo-note" style="margin-bottom:18px;">
         The server binds to <code>127.0.0.1:8000</code> only. Your pages never leave your machine except
         for the OCR request itself.
@@ -247,6 +248,19 @@ python -m venv .venv
         <div id="result"></div>
       </div>
     </div>
+
+    <h3 style="margin-top:38px;">The real overlay</h3>
+    <p class="demo-note" style="margin-bottom:14px;">
+      Rendered by the shipped build: one box per detected block, text sized to the bubble, a green edge on
+      lines served from memory, a dashed edge on hand-confirmed lines. Click a box for the original,
+      double-click to correct it.
+    </p>
+    <figure style="margin:0;">
+      <img src="overlay-preview.png" alt="Panellingo overlay over a comic page, Vietnamese translations placed on each bubble" style="display:block;width:100%;border:1px solid var(--line);border-radius:10px;" />
+      <figcaption style="color:var(--muted);font-size:12px;margin-top:8px;">
+        Vietnamese output on a Japanese page — the test fixture used by the headless renderer harness.
+      </figcaption>
+    </figure>
   </div>
 </section>
 
@@ -259,10 +273,10 @@ python -m venv .venv
     </p>
     <table>
       <tr><th>Component</th><th>Responsibility</th></tr>
-      <tr><td>Content script</td><td>Region selection, canvas crop of the captured frame, overlay panel. Talks to the service worker only.</td></tr>
+      <tr><td>Content script</td><td>Region selection, canvas crop of the captured frame, one overlay box per detected text block. Talks to the service worker only.</td></tr>
       <tr><td>Service worker</td><td>Screen capture and the single HTTP call to the server. Keeps the API surface out of pages.</td></tr>
       <tr><td>FastAPI server</td><td>Cache lookup, OCR, optional LLM post-edit with glossary, persistence.</td></tr>
-      <tr><td>Translation memory</td><td>SQLite: segments, glossary terms, per-series settings. Two-level cache, image hash then normalized source text.</td></tr>
+      <tr><td>Translation memory</td><td>SQLite: images, one row per text region, edit history, glossary, settings. Two-level cache, image hash then normalized source text, so a line crosses pages and chapters.</td></tr>
     </table>
     <div class="grid grid-2" style="margin-top:26px;">
       <div class="card">
@@ -284,15 +298,18 @@ python -m venv .venv
     <table>
       <tr><th>Capability</th><th>State</th></tr>
       <tr><td>Region capture, crop, overlay</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>One overlay box per detected text block, positioned from OCR geometry</td><td><span class="badge now">shipped</span></td></tr>
       <tr><td>OCR + translation (single engine)</td><td><span class="badge now">shipped</span></td></tr>
-      <tr><td>Two-level translation memory</td><td><span class="badge now">shipped</span></td></tr>
-      <tr><td>Glossary table + LLM post-edit</td><td><span class="badge now">shipped</span></td></tr>
-      <tr><td>Manual correction with version conflict detection</td><td><span class="badge now">shipped</span></td></tr>
-      <tr><td>Dataset export (JSONL)</td><td><span class="badge now">shipped</span></td></tr>
-      <tr><td>Multi-bubble page translation in one pass</td><td><span class="badge next">next</span></td></tr>
+      <tr><td>Two-level translation memory, cached per line</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Glossary with aliases + LLM post-edit, batched per selection</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Inline correction with version conflict detection and edit history</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Per-series settings (tone, render mode) and re-run over stored drafts</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Live sync between clients over server-sent events</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Dataset export (JSONL and COCO)</td><td><span class="badge now">shipped</span></td></tr>
+      <tr><td>Whole-page pass: every bubble in one request</td><td><span class="badge next">next</span></td></tr>
       <tr><td>Second OCR engine behind the same interface</td><td><span class="badge next">next</span></td></tr>
       <tr><td>Hosted backend, so no local install</td><td><span class="badge next">next</span></td></tr>
-      <tr><td>Multi-user sync and per-user settings</td><td><span class="badge next">next</span></td></tr>
+      <tr><td>Accounts and per-user auth</td><td><span class="badge next">next</span></td></tr>
     </table>
   </div>
 </section>

@@ -152,7 +152,7 @@
       <p>Every line is written to a translation memory. Re-read a page with the network off — it comes back from disk. Find the same line in chapter 40 — already translated.</p>
     </div>
   </div>
-  <p class="note">Shipped today: region capture, OCR, two-level cache, glossary, manual correction with version conflict detection, dataset export.</p>
+  <p class="note">Shipped today: region capture, per-bubble overlay from OCR geometry, two-level cache, glossary with aliases, LLM post-edit, inline correction with version history, live sync over SSE, JSONL and COCO export.</p>
   <div class="foot"><span>Panellingo</span><span>3 / 10</span></div>
 </div>
 
@@ -160,8 +160,10 @@
 <div class="slide">
   <div class="kicker">Demo</div>
   <h2>Screen recording — 45 seconds</h2>
-  <div class="screen">[ drop the screen capture here ]</div>
-  <p class="note">Script: open a chapter, click the icon, drag around one bubble, panel appears. Reload the page, drag the same bubble again — instant, arrow keys off the network tab to show the cache hit. Then change one character name in the glossary and re-translate.</p>
+  <div class="screen" style="overflow:hidden;">
+    <img src="overlay-shot.png" alt="Panellingo overlay: Vietnamese translations placed on each Japanese bubble" style="width:100%;height:100%;object-fit:cover;border-radius:14px;" />
+  </div>
+  <p class="note">The shipped build, not a mock: drag a box, each detected block gets its own box over the bubble, text sized to fit. Green edge = served from the translation memory, dashed edge = hand-confirmed. Click peeks at the original, double-click corrects it. Re-drag the same bubble and it returns in 0 ms with no OCR call; change a name in the glossary and the re-run rewrites only the drafts.</p>
   <div class="foot"><span>Panellingo</span><span>4 / 10</span></div>
 </div>
 
@@ -266,16 +268,17 @@
   <div class="kicker">Where we are</div>
   <h2>Working build, honest scope.</h2>
   <div style="margin:22px 0 26px;">
-    <span class="tag on">region capture + overlay</span>
+    <span class="tag on">region capture + per-bubble overlay</span>
     <span class="tag on">OCR + translation</span>
     <span class="tag on">two-level memory</span>
     <span class="tag on">glossary + LLM post-edit</span>
-    <span class="tag on">correction with version control</span>
-    <span class="tag on">JSONL export</span>
-    <span class="tag off">multi-bubble page pass</span>
+    <span class="tag on">correction with version history</span>
+    <span class="tag on">live sync over SSE</span>
+    <span class="tag on">JSONL + COCO export</span>
+    <span class="tag off">whole-page pass</span>
     <span class="tag off">second OCR engine</span>
     <span class="tag off">hosted backend</span>
-    <span class="tag off">multi-user sync</span>
+    <span class="tag off">accounts</span>
   </div>
   <div class="cols">
     <div>

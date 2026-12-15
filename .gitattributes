@@ -1,0 +1,8 @@
+# Keep shell entry points LF: they run on Linux CI, where a CRLF shebang line fails.
+* text=auto
+*.sh text eol=lf
+gradlew text eol=lf
+*.bat text eol=crlf
+*.png binary
+*.zip binary
+*.jar binary

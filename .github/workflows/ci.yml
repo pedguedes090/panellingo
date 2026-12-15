@@ -1,0 +1,102 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  server:
+    name: server (py${{ matrix.python }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.10", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+          cache: pip
+          cache-dependency-path: server/pyproject.toml
+      - name: Install
+        working-directory: server
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[dev]"
+      - name: Lint
+        working-directory: server
+        run: |
+          ruff check src tests
+          ruff format --check src tests
+      - name: Test (live provider skipped: no credentials in CI)
+        working-directory: server
+        run: python -m pytest tests -q -m "not live"
+
+  renderer:
+    name: extension renderer harness
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Chrome available
+        run: google-chrome --version || chromium --version
+      - name: Run harness
+        run: bash extension/tests/run-harness.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: renderer-screenshots
+          path: extension/tests/out/*.png
+          if-no-files-found: ignore
+
+  extension-load:
+    name: extension in real Chrome + live server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install server
+        working-directory: server
+        run: |
+          python -m pip install -U pip
+          python -m pip install -e ".[dev]"
+      - name: Run extension load check
+        run: bash extension/tests/run-chrome-load.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: options-page
+          path: |
+            extension/tests/out/options.png
+            extension/tests/out/options.html
+            extension/tests/out/server.log
+          if-no-files-found: ignore
+
+  package:
+    name: extension zip is current
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Rebuild the zip
+        run: python scripts/pack_extension.py
+      - name: Fail if the committed zip is stale
+        run: |
+          if ! git diff --quiet site/panellingo-extension.zip; then
+            echo "site/panellingo-extension.zip is out of date — run python scripts/pack_extension.py"
+            git diff --stat site/panellingo-extension.zip
+            exit 1
+          fi

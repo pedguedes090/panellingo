@@ -7,9 +7,7 @@ from panellingo.infrastructure.llm import PostEditor
 
 settings = get_settings()
 
-live = pytest.mark.skipif(
-    not settings.llm_api_key, reason="no PANELLINGO_LLM_API_KEY configured"
-)
+live = pytest.mark.skipif(not settings.llm_api_key, reason="no PANELLINGO_LLM_API_KEY configured")
 
 pytestmark = pytest.mark.live
 
@@ -33,7 +31,5 @@ async def test_provider_edits_and_respects_the_glossary() -> None:
 @pytest.mark.anyio
 async def test_provider_is_reachable_and_returns_parseable_json() -> None:
     editor = PostEditor(settings)
-    messages = editor.build_messages(
-        [{"index": 0, "source": "a", "translation": "b"}], [], {}
-    )
+    messages = editor.build_messages([{"index": 0, "source": "a", "translation": "b"}], [], {})
     assert messages[1]["content"].count("Khung thoại") == 1

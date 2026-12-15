@@ -145,7 +145,14 @@ never overwritten by a later post-edit pass.
 cd server && .venv/Scripts/python -m pytest tests -q      # 54 tests
 cd server && .venv/Scripts/python -m ruff check src tests
 bash extension/tests/run-harness.sh                        # headless Chrome, 23 checks
+bash extension/tests/run-chrome-load.sh                    # real Chrome + live server, 11 checks
 ```
+
+`run-chrome-load.sh` loads the unpacked extension through CDP, has its service worker open the
+options page, and asserts a glossary term seeded over HTTP comes back rendered — so manifest
+validity, host permission, transport and UTF-8 are covered end to end. `scripts/cdp_capture.mjs` is
+the small CDP helper it uses (headless Chrome will not open a `chrome-extension://` URL any other
+way).
 
 The server suite covers the store (schema, migration, history, precedence, export), the Lens region
 builder (geometry, direction, colours, pixel fallback), the service (both cache levels, padding,

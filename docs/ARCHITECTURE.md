@@ -127,8 +127,16 @@ server/tests/
 ├── e2e/           API through TestClient with stubbed engine
 └── integration/   live provider, skipped without credentials
 extension/tests/
-├── harness.html   geometry, fit, edit, hide/show, accumulation, Esc (23 assertions)
-└── preview.html   both render modes for screenshots
+├── harness.html          geometry, fit, edit, hide/show, accumulation, Esc (23 assertions)
+├── preview.html          both render modes for screenshots
+├── run-chrome-load.sh    loads the extension in real Chrome via CDP, worker opens the options
+│                         page, asserts the glossary came back from the live server
+└── out/                  generated DOM dumps and screenshots (git ignored)
 ```
+
+`scripts/cdp_capture.mjs` exists because headless Chrome refuses to open a `chrome-extension://`
+URL: `--dump-dom` returns nothing, a CDP tab gets an error page, and `chrome.runtime.openOptionsPage`
+fails without a browser window. Loading the extension through `Extensions.loadUnpacked` gives the
+real id, and only then can its worker create the page.
 
 Run: `pytest tests -q` inside `server/`, and `bash extension/tests/run-harness.sh` at the repo root.

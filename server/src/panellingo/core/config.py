@@ -8,7 +8,12 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Runtime configuration, all overridable through the environment."""
 
-    model_config = SettingsConfigDict(env_prefix="PANELLINGO_", extra="ignore")
+    model_config = SettingsConfigDict(
+        env_prefix="PANELLINGO_",
+        env_file=(".env", "../.env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
 
     # Translation
     target_language: str = "vi"

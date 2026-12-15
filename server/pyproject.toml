@@ -27,6 +27,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
+markers = ["live: hits a real network provider, skipped without credentials"]
 filterwarnings = ["error::DeprecationWarning:panellingo.*"]
 
 [tool.ruff]

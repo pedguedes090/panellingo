@@ -73,7 +73,17 @@ async def _translate(args: argparse.Namespace) -> int:
     return 0
 
 
+def _force_utf8_stdio() -> None:
+    """A Windows console defaults to cp1252 and dies on the first Vietnamese character."""
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except (AttributeError, OSError, ValueError):
+            pass
+
+
 def main(argv: list[str] | None = None) -> int:
+    _force_utf8_stdio()
     args = _build_parser().parse_args(argv)
 
     if args.command == "serve":

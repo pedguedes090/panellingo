@@ -199,6 +199,12 @@ panellingo/
 └── docs/ARCHITECTURE.md
 ```
 
+## Mobile
+
+Android app and iOS share utility are designed in [docs/MOBILE.md](docs/MOBILE.md): both run OCR and
+translation fully on-device (ML Kit v2 / Vision + Translation framework), keep a local translation
+memory, and treat the server as an optional sync target. Same region contract, same dataset format.
+
 ## Scope
 
 A reading aid for pages you already have access to. It does not republish material, does not touch

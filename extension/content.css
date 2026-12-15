@@ -54,6 +54,7 @@
   text-shadow: 0 1px 1px rgba(0, 0, 0, 0.55);
   pointer-events: auto;
   cursor: pointer;
+  transform-origin: center center;
   transition: background-color 120ms ease, border-color 120ms ease;
 }
 

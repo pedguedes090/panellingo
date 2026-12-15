@@ -97,14 +97,21 @@
   }
 
   // ------------------------------------------------------------------ group
+  const ROTATE_THRESHOLD = 0.5; // degrees; below this the skew is noise
+
   function boxStyleFor(region) {
     const box = region.box || {};
-    return {
+    const style = {
       left: `${clamp01(box.x) * 100}%`,
       top: `${clamp01(box.y) * 100}%`,
       width: `${Math.max(clamp01(box.w), 0.01) * 100}%`,
       height: `${Math.max(clamp01(box.h), 0.01) * 100}%`
     };
+    const angle = Number(box.angle);
+    if (Number.isFinite(angle) && Math.abs(angle) >= ROTATE_THRESHOLD) {
+      style.transform = `rotate(${angle.toFixed(2)}deg)`;
+    }
+    return style;
   }
 
   function clamp01(value) {

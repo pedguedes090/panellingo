@@ -15,6 +15,9 @@ SYSTEM_PROMPT = (
     "Quy tắc:\n"
     "- Giữ đúng thuật ngữ trong bảng thuật ngữ, kể cả tên riêng và cách xưng hô.\n"
     "- Câu ngắn, tự nhiên, đúng khẩu khí nhân vật; không thêm lời dẫn, không giải thích.\n"
+    "- Trường t CHỈ chứa lời dịch cuối cùng. Cấm ghi chú, cấm giải thích, cấm nêu "
+    "phương án thay thế, cấm mũi tên ->, cấm chữ 'Sửa:'. Nếu bản dịch máy đã ổn, "
+    "trả lại nó (có chỉnh nhỏ).\n"
     "- Giữ nguyên số khung (i) và thứ tự; chỉ trả về JSON.\n"
     'Định dạng trả về: [{"i": 0, "t": "bản dịch"}, {"i": 1, "t": "..."}]'
 )

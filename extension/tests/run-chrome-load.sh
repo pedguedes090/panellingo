@@ -90,8 +90,9 @@ ext_win="$(cygpath -w "${root}/extension" 2>/dev/null || echo "${root}/extension
 profile_pid=$!
 sleep 6
 
-ext_id="$(node "${root}/scripts/cdp_capture.mjs" --port 9223 --load-unpacked "$ext_win" 2>/dev/null | tail -1)"
-count_gt "extension loads" "$([ -n "$ext_id" ] && echo 1 || echo 0)" "id=${ext_id:-none}"
+ext_id="$(node "${root}/scripts/cdp_capture.mjs" --port 9223 --load-unpacked "$ext_win" 2>"${out}/load.err" | tail -1)"
+count_gt "extension loads" "$([ -n "$ext_id" ] && echo 1 || echo 0)" \
+  "id=${ext_id:-none} err=$(head -c 200 "${out}/load.err" 2>/dev/null | tr '\n' ' ')"
 if grep -qiE "failed to load|invalid manifest" "${out}/chrome.log"; then
   bad "no manifest errors" "$(grep -iE 'failed to load|invalid manifest' "${out}/chrome.log" | head -1)"
 else

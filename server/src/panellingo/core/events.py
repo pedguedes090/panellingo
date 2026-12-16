@@ -42,7 +42,7 @@ class EventBus:
             while True:
                 try:
                     yield await asyncio.wait_for(queue.get(), timeout=self._keepalive)
-                except TimeoutError:
+                except asyncio.TimeoutError:
                     yield {"event": "ping", "data": {}}
         finally:
             self.unsubscribe(queue)

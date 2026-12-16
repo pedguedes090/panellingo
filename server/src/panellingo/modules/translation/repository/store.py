@@ -366,7 +366,7 @@ class TranslationStore:
         with self._lock:
             self._conn.execute(
                 "UPDATE segments SET translation=?, status='refined', updated_at=datetime('now') "
-                "WHERE id=? AND status='draft'",
+                "WHERE id=? AND status IN ('draft', 'refined')",
                 (translation, segment_id),
             )
             self._conn.commit()

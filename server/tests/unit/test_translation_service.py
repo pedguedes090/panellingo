@@ -95,9 +95,7 @@ async def test_second_call_hits_image_cache_and_skips_engine(tmp_path) -> None:
 async def test_concurrent_same_image_translates_do_not_duplicate_segments(tmp_path) -> None:
     store = TranslationStore(str(tmp_path / "svc.db"))
     engine = YieldingEngine()
-    service = TranslationService(
-        engine, store, settings=Settings(db_path=str(tmp_path / "svc.db"))
-    )
+    service = TranslationService(engine, store, settings=Settings(db_path=str(tmp_path / "svc.db")))
     first, second = await asyncio.gather(service.translate(b"png"), service.translate(b"png"))
     assert engine.calls == 2  # both miss the image cache; the store absorbs the race
     assert len(first.regions) == 2 and len(second.regions) == 2

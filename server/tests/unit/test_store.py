@@ -256,3 +256,31 @@ def test_migrates_duplicate_segment_rows_and_enforces_uniqueness(tmp_path) -> No
         ],
     )
     assert [segment["translation"] for segment in store.image_segments("img")] == ["AA", "BB"]
+
+
+def test_mark_refined_updates_draft_and_refined_but_not_confirmed(
+    store: TranslationStore,
+) -> None:
+    store.save_translation(
+        "img",
+        "op",
+        "stub",
+        [
+            {"source": "a", "translation": "draft one", "box": {}},
+            {"source": "b", "translation": "draft two", "box": {}},
+            {"source": "c", "translation": "draft three", "box": {}},
+        ],
+    )
+    segments = store.image_segments("img")
+    store.mark_refined(segments[0]["id"], "refined one")
+    store.update_translation(segments[1]["id"], "hand two", segments[1]["version"])
+    store.mark_refined(segments[2]["id"], "refined three")
+
+    # a refined segment may be re-refined (POST /v1/refine skips confirmed only)
+    store.mark_refined(segments[0]["id"], "refined again")
+    translations = {
+        segment["source_raw"]: segment["translation"] for segment in store.image_segments("img")
+    }
+    assert translations["a"] == "refined again"
+    assert translations["b"] == "hand two"
+    assert translations["c"] == "refined three"

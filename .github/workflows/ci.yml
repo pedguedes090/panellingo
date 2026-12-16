@@ -131,12 +131,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - name: Rebuild the zip
-        run: python scripts/pack_extension.py
+      # Compares a content manifest (name, size, CRC), not raw bytes: deflate
+      # output and timestamps may differ across platforms, stale files may not.
       - name: Fail if the committed zip is stale
-        run: |
-          if ! git diff --quiet site/panellingo-extension.zip; then
-            echo "site/panellingo-extension.zip is out of date — run python scripts/pack_extension.py"
-            git diff --stat site/panellingo-extension.zip
-            exit 1
-          fi
+        run: python scripts/pack_extension.py --check

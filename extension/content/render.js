@@ -321,17 +321,24 @@
   }
 
   function applyPalette(box, region) {
-    // Natural mode, always on: paint what the engine saw on the page, the way
-    // Lens does. Detected colours when the pair is legible (WCAG AA), plain
-    // paper otherwise - a translation should look typeset into the page, not
-    // like a widget floating on top of it.
+    // Natural mode, always on: the box blurs the page behind it - the
+    // original glyphs wash into their own band or bubble the way an inpaint
+    // would leave it - and a translucent tint re-imposes the colour the
+    // engine saw, so a textured band keeps looking like that band. A
+    // translation should read as typeset into the page, not as a widget.
     const text = box.querySelector('.pg-text');
-    if (contrastRatio(region.background_color, region.text_color) >= 4.5) {
-      box.style.background = region.background_color;
-      if (text) text.style.color = region.text_color;
+    const background =
+      typeof region.background_color === 'string' ? region.background_color.trim() : '';
+    const ink = typeof region.text_color === 'string' ? region.text_color.trim() : '';
+    if (background) {
+      box.style.background = `color-mix(in srgb, ${background} 45%, transparent)`;
+    } else {
+      box.style.background = 'rgba(251, 251, 253, 0.42)';
+    }
+    if (background && ink && contrastRatio(background, ink) >= 4.5) {
+      if (text) text.style.color = ink;
       box.dataset.palette = '1';
     } else {
-      box.style.background = '#fbfbfd';
       if (text) text.style.color = '#191922';
     }
   }
@@ -364,6 +371,11 @@
       if (original && translated === original) continue;
       const box = createBox(region);
       group.appendChild(box);
+      // A tall box is a speech bubble: paint it as the ellipse its outline
+      // traces, not as the rectangle its bounds make. Bands stay rectangles.
+      const width = anchor.w * clamp01(region.box && region.box.w);
+      const height = anchor.h * clamp01(region.box && region.box.h);
+      if (width > 0 && height / width >= 0.6) box.dataset.shape = 'round';
       applyPalette(box, region);
       record.boxes.push(box);
     }

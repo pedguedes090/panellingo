@@ -103,11 +103,14 @@
     }
   });
 
-  async function onSelect(rect) {
+  // One scan of a viewport-sized rect: capture, translate, paint. Silent
+  // scans (session follow-up bands) skip the pending veil - the raw art
+  // shows for a moment, then the translation lands; reading never blocks.
+  async function scanViewport(rect, { silent = false } = {}) {
     const anchor = { x: rect.x + rect.scrollX, y: rect.y + rect.scrollY, w: rect.w, h: rect.h };
     const generation = state.generation;
     const settings = state.settings || (await loadSettings());
-    const pending = render.showPending(anchor);
+    const pending = silent ? null : render.showPending(anchor);
     state.running += 1;
     try {
       const shot = await api.capture();
@@ -117,55 +120,143 @@
         chapter: settings.chapter
       });
       if (generation !== state.generation) return; // cleared while we were waiting
-      render.cancelPending(pending);
+      if (pending) render.cancelPending(pending);
       render.show(anchor, result);
       ensureStream();
     } catch (error) {
       if (generation !== state.generation) return;
-      render.cancelPending(pending);
-      render.showError(anchor, describe(error));
+      if (pending) render.cancelPending(pending);
+      if (render.count() === 0 && !silent) {
+        render.showError(anchor, describe(error));
+        return;
+      }
+      throw error; // the caller decides how a follow-up band failure reads
     } finally {
       state.running -= 1;
     }
   }
 
+  async function onSelect(rect) {
+    try {
+      await scanViewport(rect);
+    } catch (error) {
+      /* first-scan failures already show an error box; the rest retry */
+    }
+  }
+
   function clearAll() {
-    state.generation += 1;
+    stopSession();
     render.clear();
     stopStream();
+  }
+
+  // Session mode (the Lens flow): one click - or the page load - starts it,
+  // and from then on every band of the long strip is translated as the
+  // reader reaches it. No second click per screen. Bands anchor in page
+  // coordinates, so scrolling back re-shows what was already translated,
+  // and a line that repeats across scans comes out of the memory instantly.
+  const session = { active: false, timer: 0, retry: 0, bands: [], inflight: new Set() };
+
+  function addBand(top, bottom) {
+    session.bands.push([top, bottom]);
+    session.bands.sort((a, b) => a[0] - b[0]);
+    const merged = [];
+    for (const band of session.bands) {
+      const last = merged[merged.length - 1];
+      if (last && band[0] <= last[1] + 4) last[1] = Math.max(last[1], band[1]);
+      else merged.push([band[0], band[1]]);
+    }
+    session.bands = merged;
+  }
+
+  function coveredRatio(top, bottom) {
+    let covered = 0;
+    for (const [a, b] of session.bands) {
+      const low = Math.max(a, top);
+      const high = Math.min(b, bottom);
+      if (high > low) covered += high - low;
+    }
+    return covered / Math.max(1, bottom - top);
+  }
+
+  async function sessionScan() {
+    if (!session.active || document.hidden) return;
+    const scrollY = window.scrollY;
+    const bottom = scrollY + window.innerHeight;
+    const key = String(Math.round(scrollY / 4));
+    // Mostly-scanned viewports are left alone: re-entering a translated
+    // stretch never re-fires, and neither does a wheel step inside one.
+    if (coveredRatio(scrollY, bottom) >= 0.85 || session.inflight.has(key)) return;
+    session.inflight.add(key);
+    try {
+      await scanViewport(
+        {
+          x: 0,
+          y: 0,
+          w: window.innerWidth,
+          h: window.innerHeight,
+          scrollX: window.scrollX,
+          scrollY
+        },
+        { silent: session.bands.length > 0 }
+      );
+      addBand(scrollY, bottom);
+    } catch (error) {
+      // The band stayed unbooked: the next scroll stop or the retry timer
+      // sweeps it again.
+      clearTimeout(session.retry);
+      session.retry = setTimeout(sessionScan, 3000);
+    } finally {
+      session.inflight.delete(key);
+    }
+  }
+
+  function sessionSchedule() {
+    if (!session.active) return;
+    clearTimeout(session.timer);
+    session.timer = setTimeout(sessionScan, 450);
+  }
+
+  function startSession() {
+    state.generation += 1;
+    session.active = true;
+    window.addEventListener('scroll', sessionSchedule, { passive: true });
+    render.clear();
+    sessionScan();
+  }
+
+  function stopSession() {
+    state.generation += 1;
+    session.active = false;
+    clearTimeout(session.timer);
+    clearTimeout(session.retry);
+    session.inflight.clear();
+    session.bands = [];
+    window.removeEventListener('scroll', sessionSchedule);
   }
 
   function arm() {
     selection.begin({ onSelect, onCancel: () => {} });
   }
 
-  // Auto mode (default): one click scans everything visible, the way Google
-  // Lens does - no marquee. The scan replaces what is on screen; every line
-  // already lives in the translation memory, so a re-scan is instant.
-  async function autoScan() {
+  // Auto mode (default): the icon or the page load starts a session that
+  // scans everything visible and follows the reader down the strip. Manual
+  // mode (auto: false) keeps the marquee. The icon or Escape ends it.
+  async function toggle() {
+    if (selection.isActive()) {
+      selection.end('cancel');
+      return;
+    }
+    if (session.active) {
+      clearAll();
+      return;
+    }
     const settings = state.settings || (await loadSettings());
     if (settings.auto === false) {
       arm();
       return;
     }
-    state.generation += 1;
-    render.clear();
-    onSelect({
-      x: 0,
-      y: 0,
-      w: window.innerWidth,
-      h: window.innerHeight,
-      scrollX: window.scrollX,
-      scrollY: window.scrollY
-    });
-  }
-
-  function toggle() {
-    if (selection.isActive()) {
-      selection.end('cancel');
-      return;
-    }
-    autoScan();
+    startSession();
   }
 
   document.addEventListener(
@@ -183,8 +274,20 @@
 
   window.__panellingo = { toggle, arm, clear: clearAll, state };
 
+  // A page load starts the session the same way a click would; a tab opened
+  // in the background waits until it is actually seen. Manual mode keeps the
+  // marquee on load, as before.
   loadSettings().then(() => {
-    if (!render.count()) autoScan();
+    if (render.count() || session.active) return;
+    if ((state.settings || {}).auto === false) {
+      arm();
+      return;
+    }
+    startSession();
+  });
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && session.active) sessionSchedule();
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

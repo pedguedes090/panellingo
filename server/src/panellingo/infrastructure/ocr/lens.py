@@ -6,6 +6,7 @@ from chrome_lens_py import LensAPI, LensException
 
 from panellingo.core.config import get_settings
 from panellingo.core.exceptions import EngineError
+from panellingo.infrastructure.masking import expand_regions
 from panellingo.modules.translation.domain.entities import (
     HORIZONTAL,
     VERTICAL,
@@ -185,4 +186,10 @@ class LensOCR:
             raise EngineError(str(exc)) from exc
         except Exception as exc:  # network, decode, protobuf
             raise EngineError(f"lens request failed: {exc}") from exc
-        return build_regions(result)
+        output = build_regions(result)
+        # Grow each line box across the band/bubble it sits on, so the overlay
+        # covers the original text the way Lens's own renderer does.
+        return EngineOutput(
+            regions=tuple(expand_regions(image_bytes, list(output.regions))),
+            image_size=output.image_size,
+        )

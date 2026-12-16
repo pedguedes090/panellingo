@@ -17,6 +17,7 @@ import httpx
 
 from panellingo.core.config import Settings, get_settings
 from panellingo.core.exceptions import EngineError
+from panellingo.infrastructure.masking import expand_regions
 from panellingo.modules.translation.domain.entities import (
     HORIZONTAL,
     VERTICAL,
@@ -197,4 +198,7 @@ class VisionOcr:
         regions = parse_regions(content, size)
         if not regions:
             raise EngineError("vision: no regions in the reply")
-        return EngineOutput(regions=regions, image_size=size)
+        return EngineOutput(
+            regions=tuple(expand_regions(image_bytes, list(regions))),
+            image_size=size,
+        )

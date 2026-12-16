@@ -67,7 +67,9 @@ final class NormalizedBoxTests: XCTestCase {
 
     func testRotationOnlyCountsAboveTheRendererThreshold() {
         XCTAssertFalse(NormalizedBox(x: 0, y: 0, w: 0.1, h: 0.1, angle: 0.4).isRotated)
-        XCTAssertFalse(NormalizedBox(x: 0, y: 0, w: 0.1, h: 0.1, angle: -0.5).isRotated)
+        // The contract is the extension renderer's: abs(angle) >= 0.5 rotates,
+        // so the boundary itself counts as rotated - 0.49 does not.
+        XCTAssertFalse(NormalizedBox(x: 0, y: 0, w: 0.1, h: 0.1, angle: -0.49).isRotated)
         XCTAssertTrue(NormalizedBox(x: 0, y: 0, w: 0.1, h: 0.1, angle: 0.51).isRotated)
         XCTAssertTrue(NormalizedBox(x: 0, y: 0, w: 0.1, h: 0.1, angle: -12).isRotated)
     }

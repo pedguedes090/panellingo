@@ -42,7 +42,9 @@ def _page_of_busy_art() -> bytes:
     """Per-pixel noise: no surface to grow across anywhere."""
     rng = random.Random(7)
     image = Image.new("RGB", (300, 200))
-    image.putdata([(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(300 * 200)])
+    image.putdata(
+        [(rng.randrange(256), rng.randrange(256), rng.randrange(256)) for _ in range(300 * 200)]
+    )
     buffer = io.BytesIO()
     image.save(buffer, "PNG")
     return buffer.getvalue()

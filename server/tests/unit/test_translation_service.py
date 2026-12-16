@@ -55,6 +55,15 @@ class StubEditor:
         return {item["index"]: f"{item['translation']} (edited)" for item in items}
 
 
+def test_build_engine_picks_by_name() -> None:
+    from panellingo.modules.translation.facade import build_engine
+
+    assert build_engine("lens").name == "lens"
+    assert build_engine("vision").name == "vision"
+    with pytest.raises(ValueError):
+        build_engine("nope")
+
+
 def _service(
     tmp_path, editor=None, regions=None
 ) -> tuple[TranslationService, StubEngine, TranslationStore]:

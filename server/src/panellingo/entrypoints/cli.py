@@ -24,6 +24,9 @@ def _build_parser() -> argparse.ArgumentParser:
     translate.add_argument("--series", default="default")
     translate.add_argument("--chapter", type=int, default=None)
     translate.add_argument("--page", type=int, default=None)
+    translate.add_argument(
+        "--refresh", action="store_true", help="re-run OCR + post-edit past both caches"
+    )
 
     stats = sub.add_parser("stats", help="print translation memory counters")
     stats.add_argument("--json", action="store_true")
@@ -46,14 +49,13 @@ def _build_parser() -> argparse.ArgumentParser:
 
 
 async def _translate(args: argparse.Namespace) -> int:
-    from panellingo.infrastructure.ocr.lens import LensOCR
-    from panellingo.modules.translation.facade import get_post_editor, get_store
+    from panellingo.modules.translation.facade import build_engine, get_post_editor, get_store
     from panellingo.modules.translation.service.translation_service import TranslationService
 
     payload = args.image.read_bytes()
-    service = TranslationService(LensOCR(), get_store(), get_post_editor())
+    service = TranslationService(build_engine(), get_store(), get_post_editor())
     result = await service.translate(
-        payload, series_id=args.series, chapter=args.chapter, page=args.page
+        payload, series_id=args.series, chapter=args.chapter, page=args.page, refresh=args.refresh
     )
     print(
         json.dumps(

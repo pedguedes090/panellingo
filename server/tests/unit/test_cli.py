@@ -59,3 +59,10 @@ def test_export_jsonl_keeps_the_translation(tmp_path) -> None:
     _seed(db)
     completed = _run(["export"], db, "cp1252")
     assert "Chào buổi sáng" in completed.stdout
+
+
+def test_translate_accepts_refresh_flag() -> None:
+    from panellingo.entrypoints.cli import _build_parser
+
+    assert _build_parser().parse_args(["translate", "img.png"]).refresh is False
+    assert _build_parser().parse_args(["translate", "img.png", "--refresh"]).refresh is True

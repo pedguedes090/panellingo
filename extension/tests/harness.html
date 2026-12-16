@@ -197,18 +197,13 @@
       toolbar.querySelector('[data-role="series"]').value);
 
     // click a box: peeks the original
+    // the render is a picture, not a control: pointer events pass through,
+    // no source peek, no inline editing - edits arrive over SSE instead
+    check('boxes pass clicks through to the page', getComputedStyle(boxes[0]).pointerEvents === 'none');
     boxes[0].dispatchEvent(new MouseEvent('click', { bubbles: true }));
-    check('click reveals source', boxes[0].classList.contains('pg-show-source'));
-
-    // double click: inline edit, then Enter saves through the api
     boxes[0].dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    const text = boxes[0].querySelector('.pg-text');
-    check('edit mode entered', boxes[0].dataset.editing === '1');
-    text.textContent = 'Bản dịch sửa tay';
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
-    const saved = await waitFor(() => boxes[0].dataset.version === '2');
-    check('edited line saved with new version', Boolean(saved), boxes[0].dataset.version);
-    check('edited line keeps the new text', text.textContent === 'Bản dịch sửa tay', text.textContent);
+    check('click and double click do nothing', !boxes[0].classList.contains('pg-show-source') &&
+      boxes[0].dataset.editing !== '1');
 
     // hide / show
     toolbar.querySelector('[data-act="visible"]').dispatchEvent(new MouseEvent('click', { bubbles: true }));

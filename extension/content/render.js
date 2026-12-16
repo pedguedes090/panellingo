@@ -174,83 +174,7 @@
     source.className = 'pg-src';
     source.textContent = region.source || '';
     box.append(text, source);
-
-    box.addEventListener('click', (event) => {
-      if (box.dataset.editing === '1') return;
-      event.preventDefault();
-      event.stopPropagation();
-      box.classList.toggle('pg-show-source');
-    });
-    box.addEventListener('dblclick', (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      startEditing(box);
-    });
     return box;
-  }
-
-  function startEditing(box) {
-    if (!state.onEdit || box.dataset.editing === '1' || !box.dataset.id) return;
-    const text = box.querySelector('.pg-text');
-    if (!text) return;
-    const original = text.textContent || '';
-    box.dataset.editing = '1';
-    box.dataset.original = original;
-    text.contentEditable = 'true';
-    text.spellcheck = false;
-    text.focus();
-    const selection = window.getSelection();
-    if (selection) {
-      const range = document.createRange();
-      range.selectNodeContents(text);
-      selection.removeAllRanges();
-      selection.addRange(range);
-    }
-
-    const finish = async (commit) => {
-      text.contentEditable = 'false';
-      box.dataset.editing = '0';
-      document.removeEventListener('keydown', onKey, true);
-      const next = (text.textContent || '').trim();
-      if (!commit || !next || next === original) {
-        text.textContent = original;
-        return;
-      }
-      text.textContent = next;
-      try {
-        const updated = await state.onEdit(
-          Number(box.dataset.id),
-          next,
-          Number(box.dataset.version || 1)
-        );
-        if (updated) {
-          box.dataset.version = String(updated.version || 1);
-          box.dataset.status = updated.status || 'confirmed';
-          box.dataset.cached = '0';
-        }
-      } catch (error) {
-        text.textContent = original;
-        box.dataset.error = error && error.message ? error.message : 'save_failed';
-        setTimeout(() => delete box.dataset.error, 2500);
-      }
-    };
-
-    function onKey(event) {
-      if (event.key === 'Enter' && !event.shiftKey) {
-        event.preventDefault();
-        event.stopPropagation();
-        finish(true);
-      } else if (event.key === 'Escape') {
-        event.preventDefault();
-        event.stopPropagation();
-        finish(false);
-      }
-    }
-
-    document.addEventListener('keydown', onKey, true);
-    text.addEventListener('blur', () => {
-      if (box.dataset.editing === '1') finish(true);
-    }, { once: true });
   }
 
   function fitText(box) {
@@ -321,25 +245,19 @@
   }
 
   function applyPalette(box, region) {
-    // Natural mode, always on: the box blurs the page behind it - the
-    // original glyphs wash into their own band or bubble the way an inpaint
-    // would leave it - and a translucent tint re-imposes the colour the
-    // engine saw, so a textured band keeps looking like that band. A
-    // translation should read as typeset into the page, not as a widget.
+    // Paint exactly what the engine reported: its per-line background and
+    // text colours are sampled from the page's own pixels, so the patch is
+    // the colour the artwork already had there. Nothing is blurred, nothing
+    // is invented: when the pair is illegible (WCAG AA) fall back to plain
+    // paper and ink.
     const text = box.querySelector('.pg-text');
     const background =
       typeof region.background_color === 'string' ? region.background_color.trim() : '';
     const ink = typeof region.text_color === 'string' ? region.text_color.trim() : '';
-    if (background) {
-      box.style.background = `color-mix(in srgb, ${background} 45%, transparent)`;
-    } else {
-      box.style.background = 'rgba(251, 251, 253, 0.42)';
-    }
-    if (background && ink && contrastRatio(background, ink) >= 4.5) {
-      if (text) text.style.color = ink;
-      box.dataset.palette = '1';
-    } else {
-      if (text) text.style.color = '#191922';
+    box.style.background = background || '#fbfbfd';
+    if (text) {
+      text.style.color =
+        background && ink && contrastRatio(background, ink) >= 4.5 ? ink : '#191922';
     }
   }
 
@@ -371,11 +289,6 @@
       if (original && translated === original) continue;
       const box = createBox(region);
       group.appendChild(box);
-      // A tall box is a speech bubble: paint it as the ellipse its outline
-      // traces, not as the rectangle its bounds make. Bands stay rectangles.
-      const width = anchor.w * clamp01(region.box && region.box.w);
-      const height = anchor.h * clamp01(region.box && region.box.h);
-      if (width > 0 && height / width >= 0.6) box.dataset.shape = 'round';
       applyPalette(box, region);
       record.boxes.push(box);
     }

@@ -4,7 +4,7 @@ const defaults = {
   serverUrl: 'http://127.0.0.1:8000',
   series: 'default',
   chapter: '',
-  fidelity: false,
+  auto: true,
   showSource: false
 };
 
@@ -34,7 +34,7 @@ function fill(settings) {
   el('serverUrl').value = settings.serverUrl;
   el('series').value = settings.series;
   el('chapter').value = settings.chapter;
-  el('fidelity').checked = Boolean(settings.fidelity);
+  el('auto').checked = settings.auto !== false;
   el('showSource').checked = Boolean(settings.showSource);
   el('glossarySeries').textContent = settings.series || 'default';
 }
@@ -65,7 +65,7 @@ async function save() {
         serverUrl,
         series: el('series').value.trim() || 'default',
         chapter: el('chapter').value.trim(),
-        fidelity: el('fidelity').checked,
+        auto: el('auto').checked,
         showSource: el('showSource').checked
       }
     });

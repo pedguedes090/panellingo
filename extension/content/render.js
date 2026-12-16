@@ -162,6 +162,10 @@
     if (Number.isFinite(region.id)) box.dataset.id = String(region.id);
     box.dataset.version = String(region.version || 1);
     Object.assign(box.style, boxStyleFor(region));
+    // Typeset the way the engine saw the line: centred captions stay centred.
+    if (region.alignment === 'center' || region.alignment === 'right') {
+      box.style.textAlign = region.alignment;
+    }
 
     const text = document.createElement('div');
     text.className = 'pg-text';
@@ -317,15 +321,19 @@
   }
 
   function applyPalette(box, region) {
-    if (!state.fidelity) return;
-    // The detected colours are the original text's; only trust them when legible.
-    if (contrastRatio(region.background_color, region.text_color) < 4.5) return;
-    if (region.background_color) box.style.background = region.background_color;
-    if (region.text_color) {
-      const text = box.querySelector('.pg-text');
+    // Natural mode, always on: paint what the engine saw on the page, the way
+    // Lens does. Detected colours when the pair is legible (WCAG AA), plain
+    // paper otherwise - a translation should look typeset into the page, not
+    // like a widget floating on top of it.
+    const text = box.querySelector('.pg-text');
+    if (contrastRatio(region.background_color, region.text_color) >= 4.5) {
+      box.style.background = region.background_color;
       if (text) text.style.color = region.text_color;
+      box.dataset.palette = '1';
+    } else {
+      box.style.background = '#fbfbfd';
+      if (text) text.style.color = '#191922';
     }
-    box.dataset.palette = '1';
   }
 
   // ------------------------------------------------------------------- show
@@ -347,6 +355,13 @@
 
     for (const region of regions) {
       if (!region || !region.translation) continue;
+      const translated = String(region.translation).trim();
+      if (!translated) continue;
+      // An engine that returns the source unchanged (stylised SFX, single
+      // letters) has nothing to add: drawing a box over that art only
+      // mutilates it, so Lens-style those regions stay untouched.
+      const original = String(region.source || '').trim();
+      if (original && translated === original) continue;
       const box = createBox(region);
       group.appendChild(box);
       applyPalette(box, region);

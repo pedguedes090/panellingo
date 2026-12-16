@@ -139,12 +139,33 @@
     selection.begin({ onSelect, onCancel: () => {} });
   }
 
+  // Auto mode (default): one click scans everything visible, the way Google
+  // Lens does - no marquee. The scan replaces what is on screen; every line
+  // already lives in the translation memory, so a re-scan is instant.
+  async function autoScan() {
+    const settings = state.settings || (await loadSettings());
+    if (settings.auto === false) {
+      arm();
+      return;
+    }
+    state.generation += 1;
+    render.clear();
+    onSelect({
+      x: 0,
+      y: 0,
+      w: window.innerWidth,
+      h: window.innerHeight,
+      scrollX: window.scrollX,
+      scrollY: window.scrollY
+    });
+  }
+
   function toggle() {
     if (selection.isActive()) {
       selection.end('cancel');
       return;
     }
-    arm();
+    autoScan();
   }
 
   document.addEventListener(
@@ -163,7 +184,7 @@
   window.__panellingo = { toggle, arm, clear: clearAll, state };
 
   loadSettings().then(() => {
-    if (!render.count()) arm();
+    if (!render.count()) autoScan();
   });
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {

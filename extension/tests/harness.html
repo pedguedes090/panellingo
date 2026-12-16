@@ -92,7 +92,9 @@
           };
         }
         if (message.type === 'settings:get') {
-          return { ok: true, settings: { serverUrl: 'http://127.0.0.1:8000', series: 'harness', chapter: '', fidelity: false, showSource: false } };
+          // auto:false keeps the auto full-page scan out of the way - this
+          // harness drives its own drags.
+          return { ok: true, settings: { serverUrl: 'http://127.0.0.1:8000', series: 'harness', chapter: '', auto: false, fidelity: false, showSource: false } };
         }
         if (message.type === 'settings:set') {
           return { ok: true, settings: { ...{ series: 'harness' }, ...message.patch } };

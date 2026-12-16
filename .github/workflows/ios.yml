@@ -59,6 +59,7 @@ jobs:
 
       - name: Build the app and the extension for the simulator
         working-directory: ${{ env.WORKDIR }}
+        shell: bash # -eo pipefail: the tee|tail below must not swallow xcodebuild's exit code
         run: |
           xcodebuild build \
             -project Panellingo.xcodeproj \
@@ -91,6 +92,7 @@ jobs:
 
       - name: Run the tests through xcodebuild
         working-directory: ${{ env.WORKDIR }}
+        shell: bash # -eo pipefail: the tee|tail below must not swallow xcodebuild's exit code
         run: |
           xcodebuild test \
             -project Panellingo.xcodeproj \

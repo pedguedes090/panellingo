@@ -75,14 +75,15 @@ class TranslationService:
     ) -> TranslationResult:
         started = monotonic()
         image_hash = hashlib.sha256(image_bytes).hexdigest()
-        self._store.bump("translate_total")
+        metrics: dict[str, int] = {"translate_total": 1}
 
         known = self._store.get_image(image_hash)
         if known is not None:
             segments = self._store.image_segments(image_hash)
             if segments:
-                self._store.bump("image_hit")
+                metrics["image_hit"] = 1
                 regions = tuple(_segment_to_region(segment, cached=True) for segment in segments)
+                self._store.bump_many(metrics)
                 return self._result(regions, known.get("engine") or self.engine_name, True, started)
 
         output: EngineOutput = await self._engine.translate(image_bytes)
@@ -114,7 +115,7 @@ class TranslationService:
                 glossary_hits += 1
             if hit is not None:
                 cached_hits += 1
-                self._store.bump("region_hit")
+                metrics["region_hit"] = metrics.get("region_hit", 0) + 1
                 drafts.append(
                     {
                         "source": region.source,
@@ -132,7 +133,7 @@ class TranslationService:
                     }
                 )
                 continue
-            self._store.bump("region_miss")
+            metrics["region_miss"] = metrics.get("region_miss", 0) + 1
             drafts.append(
                 {
                     "source": region.source,
@@ -168,10 +169,10 @@ class TranslationService:
                 if 0 <= index < len(drafts) and text.strip():
                     drafts[index]["translation"] = text.strip()
                     drafts[index]["status"] = "refined"
-                    self._store.bump("refine_ok")
+                    metrics["refine_ok"] = metrics.get("refine_ok", 0) + 1
 
         if glossary_hits:
-            self._store.bump("glossary_hit", glossary_hits)
+            metrics["glossary_hit"] = metrics.get("glossary_hit", 0) + glossary_hits
 
         stored = self._store.save_translation(
             image_hash=image_hash,
@@ -201,6 +202,7 @@ class TranslationService:
             image_size=output.image_size,
             extra={"ocr": engine_ms, "refine": refine_ms, "cached_regions": cached_hits},
         )
+        self._store.bump_many(metrics)
         self._events.publish(
             "translated",
             {"series_id": series_id, "image_hash": image_hash, "segments": len(regions)},

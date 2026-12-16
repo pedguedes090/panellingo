@@ -135,6 +135,13 @@ def test_settings_precedence(store: TranslationStore) -> None:
     assert store.effective_settings(user_id="u1", series_id="op")["tone"] == "formal"
 
 
+def test_bump_many_writes_all_counters_in_one_transaction(store: TranslationStore) -> None:
+    store.bump_many({"region_hit": 3, "region_miss": 1, "empty": 0})
+    assert store.metrics() == {"region_hit": 3, "region_miss": 1}
+    store.bump_many({"region_hit": 2})
+    assert store.metrics()["region_hit"] == 5
+
+
 def test_stats_and_metrics(store: TranslationStore) -> None:
     store.bump("region_hit", 3)
     store.bump("region_miss", 1)

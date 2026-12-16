@@ -480,6 +480,18 @@ class TranslationStore:
             )
             self._conn.commit()
 
+    def bump_many(self, counts: dict[str, int]) -> None:
+        """Batched bump(): every counter of one request in a single transaction."""
+        with self._lock:
+            for key, amount in counts.items():
+                if amount:
+                    self._conn.execute(
+                        "INSERT INTO metrics (key, value) VALUES (?, ?) "
+                        "ON CONFLICT(key) DO UPDATE SET value=value+excluded.value",
+                        (key, amount),
+                    )
+            self._conn.commit()
+
     def metrics(self) -> dict[str, int]:
         rows = self._conn.execute("SELECT key, value FROM metrics").fetchall()
         return {row["key"]: row["value"] for row in rows}

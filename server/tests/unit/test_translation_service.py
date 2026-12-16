@@ -95,6 +95,21 @@ async def test_second_call_hits_image_cache_and_skips_engine(tmp_path) -> None:
 
 
 @pytest.mark.anyio
+async def test_metrics_are_flushed_once_per_translate(tmp_path) -> None:
+    service, _, store = _service(tmp_path)
+    flushes: list[dict[str, int]] = []
+    direct: list[str] = []
+    store.bump_many = lambda counts: flushes.append(dict(counts))
+    store.bump = lambda key, amount=1: direct.append(key)
+    await service.translate(b"png")
+    await service.translate(b"png")  # second call goes through the image cache
+    assert direct == []  # no per-counter commits during the request
+    assert len(flushes) == 2  # one batched write per translate call
+    assert flushes[0] == {"translate_total": 1, "region_miss": 2}
+    assert flushes[1] == {"translate_total": 1, "image_hit": 1}
+
+
+@pytest.mark.anyio
 async def test_concurrent_same_image_translates_do_not_duplicate_segments(tmp_path) -> None:
     store = TranslationStore(str(tmp_path / "svc.db"))
     engine = YieldingEngine()

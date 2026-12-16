@@ -189,7 +189,7 @@ async function fetchPageImage(message) {
     for (let index = 0; index < bytes.length; index += chunk) {
       binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
     }
-    return { ok: true, base64: btoa(binary) };
+    return { ok: true, base64: btoa(binary), contentType: response.headers.get('content-type') || '' };
   } catch (error) {
     dbg('image fetch', error);
     return { ok: false, error: 'image_fetch_failed', detail: String(error) };

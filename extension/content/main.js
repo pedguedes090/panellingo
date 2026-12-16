@@ -11,7 +11,7 @@
   const selection = window.PanellingoSelection;
   const render = window.PanellingoRender;
 
-  const state = { settings: null, running: 0, generation: 0, streaming: false };
+  const state = { settings: null, running: 0, generation: 0, streaming: false, scanning: false, scannedSrcs: new Set(), imageCache: new Map() };
 
   const ERROR_TEXT = {
     capture_failed: 'Could not capture the tab. Click the page once and try again.',
@@ -181,6 +181,20 @@
 
   async function sessionScan() {
     if (!session.active || document.hidden) return;
+    // Newly loaded chapter pages come first: they are whole images and join
+    // the seam context of their neighbours. While a scan is already running
+    // the scroll events just wait for its next stop.
+    if (state.scanning) return;
+    const pendingImages = collectImages().filter((entry) => !state.scannedSrcs.has(entry.src));
+    if (pendingImages.length > 0) {
+      try {
+        await scanImages(collectImages());
+      } catch (error) {
+        clearTimeout(session.retry);
+        session.retry = setTimeout(sessionScan, 3000);
+      }
+      return;
+    }
     const scrollY = window.scrollY;
     const bottom = scrollY + window.innerHeight;
     const key = String(Math.round(scrollY / 4));
@@ -217,12 +231,9 @@
     session.timer = setTimeout(sessionScan, 450);
   }
 
-  function startSession() {
-    state.generation += 1;
+  function armSession() {
     session.active = true;
     window.addEventListener('scroll', sessionSchedule, { passive: true });
-    render.clear();
-    sessionScan();
   }
 
   function stopSession() {
@@ -240,14 +251,23 @@
   }
 
   // Image mode: the chapter's own <img> elements are the unit of work. Each
-  // one is fetched through the worker (page CORS does not bind it) and
-  // translated WHOLE - native resolution, from its top to its bottom - then
-  // its overlay picture is stamped exactly over the element. Small images
-  // (icons, avatars) are skipped, and a chapter renders page by page while
-  // the reader keeps scrolling: no marquee, no dimming, no viewport chunks.
+  // one is fetched through the worker (page CORS does not bind it) and sent
+  // WHOLE - native resolution, from its top to its bottom - together with a
+  // slice of the pages above and below: the reader cuts the strip into
+  // pages, and a speech bubble sliced in half by a cut is only whole again
+  // inside that context. The context is sized so the stitched image stays
+  // inside the Lens budget (1600 px) and is never downscaled. The returned
+  // overlay picture is sliced back per page and stamped over the element;
+  // hulls and lines that straddle a cut land at the same pixel positions in
+  // both neighbours' bands, so the page boundaries disappear completely.
+  // Small images (icons, avatars) are skipped; pages land one by one while
+  // the reader scrolls, and lazy-loaded ones follow through the session.
   const MIN_IMAGE_W = 260;
   const MIN_IMAGE_H = 200;
   const MAX_IMAGES = 60;
+  const LENS_MAX_H = 1600;
+  const CONTEXT_MAX_PX = 420;
+  const CONTEXT_MIN_PX = 80;
 
   function collectImages() {
     const found = [];
@@ -263,28 +283,186 @@
     return found.slice(0, MAX_IMAGES);
   }
 
-  async function scanImages() {
+  function loadImageElement(src) {
+    return new Promise((resolve, reject) => {
+      const image = new Image();
+      image.onload = () => resolve(image);
+      image.onerror = () => reject(new Error('decode_failed'));
+      image.src = src;
+    });
+  }
+
+  // Fetched bytes decoded as data URLs: drawing a cross-origin <img> onto a
+  // canvas taints it and toDataURL throws, so every pixel that goes into the
+  // stitch comes from the worker's copy. One fetch per image per session,
+  // however many neighbours reuse it.
+  async function imageFor(src) {
+    const cached = state.imageCache.get(src);
+    if (cached) return cached;
+    const fetched = await api.fetchImage(src);
+    if (!fetched.base64) throw new Error('image_fetch_failed');
+    const mime = /^image\//.test(fetched.contentType || '') ? fetched.contentType : 'image/jpeg';
+    const image = await loadImageElement(`data:${mime};base64,${fetched.base64}`);
+    if (state.imageCache.size > 120) state.imageCache.clear();
+    state.imageCache.set(src, image);
+    return image;
+  }
+
+  // One page plus its seam context, stitched on a canvas: returns the JPEG
+  // for the server, and where the page's own band sits inside it.
+  async function stitchPage(entry, previous, next) {
+    const width = Math.max(
+      entry.naturalWidth,
+      previous ? previous.naturalWidth : 0,
+      next ? next.naturalWidth : 0
+    );
+    const pageH = entry.naturalHeight * (width / entry.naturalWidth);
+    const spare = Math.max(0, LENS_MAX_H - pageH);
+    const context = Math.max(
+      CONTEXT_MIN_PX,
+      Math.min(CONTEXT_MAX_PX, Math.floor(spare / 2))
+    );
+    const parts = [];
+    for (const neighbour of [previous, next]) {
+      if (!neighbour) {
+        parts.push({ height: 0 });
+        continue;
+      }
+      const scale = width / neighbour.naturalWidth;
+      const natural = Math.min(neighbour.naturalHeight, Math.round(context / scale));
+      parts.push({ image: neighbour, natural, height: natural * scale });
+    }
+    const totalH = Math.ceil(parts[0].height + pageH + parts[1].height);
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = totalH;
+    const context2d = canvas.getContext('2d', { alpha: false });
+    if (!context2d) throw new Error('decode_failed');
+    context2d.fillStyle = '#ffffff';
+    context2d.fillRect(0, 0, width, totalH);
+    const top = parts[0];
+    if (top.image) {
+      context2d.drawImage(
+        top.image,
+        0,
+        top.image.naturalHeight - top.natural,
+        top.image.naturalWidth,
+        top.natural,
+        0,
+        0,
+        width,
+        top.height
+      );
+    }
+    context2d.drawImage(
+      entry,
+      0,
+      0,
+      entry.naturalWidth,
+      entry.naturalHeight,
+      0,
+      top.height,
+      width,
+      pageH
+    );
+    const bottom = parts[1];
+    if (bottom.image) {
+      context2d.drawImage(
+        bottom.image,
+        0,
+        0,
+        bottom.image.naturalWidth,
+        bottom.natural,
+        0,
+        top.height + pageH,
+        width,
+        bottom.height
+      );
+    }
+    const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+    return {
+      base64: dataUrl.split(',')[1],
+      width,
+      height: totalH,
+      bandY: Math.round(top.height),
+      bandH: Math.round(pageH)
+    };
+  }
+
+  // Cut the full-strip overlay back into the page's own band: the overlay
+  // has the stitched image's exact size, so the band is a straight slice.
+  async function sliceOverlay(overlayBase64, stitched) {
+    const overlay = await loadImageElement(`data:image/png;base64,${overlayBase64}`);
+    const canvas = document.createElement('canvas');
+    canvas.width = stitched.width;
+    canvas.height = stitched.bandH;
+    const context2d = canvas.getContext('2d', { alpha: false });
+    if (!context2d) throw new Error('decode_failed');
+    context2d.drawImage(
+      overlay,
+      0,
+      stitched.bandY,
+      stitched.width,
+      stitched.bandH,
+      0,
+      0,
+      stitched.width,
+      stitched.bandH
+    );
+    return canvas.toDataURL('image/png').split(',')[1];
+  }
+
+  function bandRegions(regions, stitched) {
+    const top = stitched.bandY / stitched.height;
+    const bottom = (stitched.bandY + stitched.bandH) / stitched.height;
+    const kept = [];
+    for (const region of regions || []) {
+      if (!region || !region.box) continue;
+      const centre = Number(region.box.y) + Number(region.box.h) / 2;
+      if (centre < top || centre >= bottom) continue;
+      kept.push({
+        ...region,
+        box: {
+          ...region.box,
+          y: (Number(region.box.y) * stitched.height - stitched.bandY) / stitched.bandH,
+          h: (Number(region.box.h) * stitched.height) / stitched.bandH
+        }
+      });
+    }
+    return kept;
+  }
+
+  async function scanImages(requested) {
     const settings = state.settings || (await loadSettings());
-    const images = collectImages();
+    const images = requested || collectImages();
+    const fresh = images.filter((entry) => !state.scannedSrcs.has(entry.src));
     if (images.length === 0) return false;
+    if (fresh.length === 0) return true;
     const generation = state.generation;
     state.scanning = true;
     let done = 0;
     try {
-      for (const entry of images) {
+      for (let index = 0; index < fresh.length; index += 1) {
         if (generation !== state.generation) return true;
-        render.flash(`page ${done + 1}/${images.length}`);
+        const entry = fresh[index];
+        state.scannedSrcs.add(entry.src);
+        render.flash(`page ${done + 1}/${fresh.length}`);
         try {
-          const fetched = await api.fetchImage(entry.src);
-          if (generation !== state.generation) return true;
-          if (!fetched.base64) throw new Error('image_fetch_failed');
-          const result = await api.translate(fetched.base64, {
+          // The neighbours only feed the seams; whichever loaded pages sit
+          // next to this one will do, scanned or not.
+          const previous = index > 0 ? await imageFor(fresh[index - 1].src).catch(() => null) : null;
+          const next =
+            index < fresh.length - 1 ? await imageFor(fresh[index + 1].src).catch(() => null) : null;
+          const stitched = await stitchPage(await imageFor(entry.src), previous, next);
+          const result = await api.translate(stitched.base64, {
             series: settings.series || 'default',
             chapter: settings.chapter
           });
           if (generation !== state.generation) return true;
-          // Re-measure at paint time: images above may have loaded and
-          // shifted the layout since the scan started.
+          const overlay =
+            result && result.overlay_image
+              ? await sliceOverlay(result.overlay_image, stitched)
+              : '';
           const rect = entry.element.getBoundingClientRect();
           if (rect.width > 0 && rect.height > 0) {
             render.show(
@@ -294,7 +472,11 @@
                 w: rect.width,
                 h: rect.height
               },
-              result
+              {
+                ...result,
+                overlay_image: overlay,
+                regions: overlay ? bandRegions(result.regions, stitched) : result.regions
+              }
             );
             ensureStream();
           }
@@ -304,7 +486,7 @@
         }
         done += 1;
       }
-      render.flash(`${done}/${images.length} pages`);
+      render.flash(`${done}/${fresh.length} pages`);
       return true;
     } finally {
       state.scanning = false;
@@ -313,9 +495,11 @@
 
   async function beginAuto() {
     state.generation += 1;
+    state.scannedSrcs = new Set();
     render.clear();
-    if (await scanImages()) return;
-    startSession(); // no big images on the page: follow the viewport instead
+    const hadImages = await scanImages();
+    armSession();
+    if (!hadImages) sessionScan();
   }
 
   // Auto mode (default): the icon or the page load translates every big
@@ -369,6 +553,16 @@
   document.addEventListener('visibilitychange', () => {
     if (!document.hidden && session.active) sessionSchedule();
   });
+
+  // Lazy-loaded chapter pages announce themselves with a load event; each
+  // one joins the queue on the next scroll stop.
+  document.addEventListener(
+    'load',
+    (event) => {
+      if (event.target && event.target.tagName === 'IMG') sessionSchedule();
+    },
+    true
+  );
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;

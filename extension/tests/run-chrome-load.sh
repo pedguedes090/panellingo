@@ -15,19 +15,22 @@ out="${here}/out"
 mkdir -p "$out"
 
 python="${root}/server/.venv/Scripts/python.exe"
+[ -x "$python" ] || python="${root}/server/.venv/bin/python"
 [ -x "$python" ] || python="$(command -v python)"
 
 chrome=""
 for candidate in \
   "/c/Program Files/Google/Chrome/Application/chrome.exe" \
   "/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" \
-  "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"
+  "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
+  "$(command -v google-chrome || true)" \
+  "$(command -v chromium || true)"
 do
-  if [ -x "$candidate" ]; then chrome="$candidate"; break; fi
+  if [ -n "$candidate" ] && [ -x "$candidate" ]; then chrome="$candidate"; break; fi
 done
 if [ -z "$chrome" ]; then echo "no Chrome found" >&2; exit 2; fi
 if ! command -v node > /dev/null; then echo "node is required for scripts/cdp_capture.mjs" >&2; exit 2; fi
-if netstat -ano | grep -q "127.0.0.1:8000 .*LISTENING"; then
+if command -v netstat > /dev/null 2>&1 && netstat -ano 2>/dev/null | grep -q "127.0.0.1:8000 .*LISTENING"; then
   echo "port 8000 is busy — stop the other server first" >&2
   exit 3
 fi
@@ -48,9 +51,11 @@ cleanup() {
   kill "$profile_pid" 2>/dev/null
   kill "$server_pid" 2>/dev/null
   sleep 1
-  for pid in $(netstat -ano | grep "127.0.0.1:8000 .*LISTENING" | awk '{print $NF}' | sort -u); do
-    taskkill //PID "$pid" //F > /dev/null 2>&1
-  done
+  if command -v netstat > /dev/null 2>&1 && command -v taskkill > /dev/null 2>&1; then
+    for pid in $(netstat -ano | grep "127.0.0.1:8000 .*LISTENING" | awk '{print $NF}' | sort -u); do
+      taskkill //PID "$pid" //F > /dev/null 2>&1
+    done
+  fi
   rm -f "$db" "$db-wal" "$db-shm" "${out}/term.json" 2>/dev/null
   rm -rf "$profile" 2>/dev/null
 }

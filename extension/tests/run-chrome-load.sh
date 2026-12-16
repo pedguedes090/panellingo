@@ -143,6 +143,8 @@ count_zero "server drops the subscriber after stop" "${after:-1}" "subscribers=$
 
 # Real clock. The harness run uses --virtual-time-budget, which freezes Date.now(), so the render
 # budget for a dense page is measured here, in ordinary Chrome, against the same overlay code.
+# Software-rendered hosts are slower: override with RENDER_BUDGET_MS=<ms>.
+budget="${RENDER_BUDGET_MS:-50}"
 harness_uri="file:///$(cygpath -m "${root}/extension/tests/harness.html" 2>/dev/null || echo "${root}/extension/tests/harness.html")"
 perf="$(node "${root}/scripts/cdp_capture.mjs" --port 9223 --url "$harness_uri" --wait 1500 --eval "
 (async () => {
@@ -162,10 +164,10 @@ perf="$(node "${root}/scripts/cdp_capture.mjs" --port 9223 --url "$harness_uri" 
     render.clear();
   }
   const perPass = (Date.now() - started) / passes;
-  return { ok: perPass < 50, perPass: Math.round(perPass * 100) / 100 };
+  return { ok: perPass < ${budget}, perPass: Math.round(perPass * 100) / 100 };
 })()
 " 2>/dev/null | grep -o 'EVAL .*' | tail -1)"
-count_gt "60 regions render under 50ms on a real clock" "$(printf '%s' "${perf}" | grep -c '"ok":true')" "${perf:-no answer}"
+count_gt "60 regions render under ${budget}ms on a real clock" "$(printf '%s' "${perf}" | grep -c '"ok":true')" "${perf:-no answer}"
 
 echo "--- requests the server saw ---"
 grep -oE '"(GET|POST) /v1/[^"]*"' "${out}/server.log" | sort | uniq -c

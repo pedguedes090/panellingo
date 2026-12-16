@@ -9,9 +9,11 @@ out_dir="${here}/out"
 mkdir -p "$out_dir"
 
 chrome=""
+user_chrome="$([ -n "${LOCALAPPDATA:-}" ] && cygpath -u "${LOCALAPPDATA}/Google/Chrome/Application/chrome.exe" 2>/dev/null || true)"
 for candidate in \
   "/c/Program Files/Google/Chrome/Application/chrome.exe" \
   "/c/Program Files (x86)/Google/Chrome/Application/chrome.exe" \
+  "$user_chrome" \
   "/c/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" \
   "/c/Program Files/Microsoft/Edge/Application/msedge.exe" \
   "$(command -v google-chrome || true)" \
@@ -45,6 +47,9 @@ echo "--- results ---"
 grep -E '^(PASS|FAIL|SUMMARY)' "${out_dir}/dom.html" | sed -e 's/<[^>]*>//g'
 echo "--- screenshot: ${out_dir}/overlay.png"
 
-if grep -q 'FAIL' "${out_dir}/dom.html"; then
+# The DOM dump embeds the harness source, which contains the literal 'FAIL' —
+# judge by the emitted SUMMARY line instead, and fail when it is missing (crash).
+summary="$(grep -oE 'SUMMARY [0-9]+ passed, [0-9]+ failed' "${out_dir}/dom.html" | tail -n 1)"
+if [ -z "$summary" ] || printf '%s\n' "$summary" | grep -qE ', [1-9][0-9]* failed'; then
   exit 1
 fi

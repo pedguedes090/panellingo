@@ -239,6 +239,7 @@ class TranslationStore:
         page: int | None = None,
         width: int = 0,
         height: int = 0,
+        refresh: bool = False,
     ) -> list[dict[str, Any]]:
         with self._lock:
             self.upsert_series(series_id)
@@ -251,7 +252,9 @@ class TranslationStore:
                 (image_hash, series_id, chapter, page, width, height, engine),
             )
             for ordinal, region in enumerate(regions):
-                self._insert_segment(image_hash, series_id, chapter, page, ordinal, region, engine)
+                self._insert_segment(
+                    image_hash, series_id, chapter, page, ordinal, region, engine, refresh
+                )
             self._conn.commit()
         return self.image_segments(image_hash)
 
@@ -264,6 +267,7 @@ class TranslationStore:
         ordinal: int,
         region: dict[str, Any],
         engine: str,
+        refresh: bool = False,
     ) -> int:
         source = str(region.get("source", ""))
         columns = (
@@ -271,9 +275,23 @@ class TranslationStore:
             "engine writing_direction alignment text_color background_color status"
         ).replace(" ", ", ")
         placeholders = ", ".join("?" * 15)
+        # Plain save: a row that already exists for this image slot wins (the
+        # concurrent-translate guard). Refresh: machine-owned rows move to the new
+        # output and bump their version, a hand-confirmed row never does.
+        if refresh:
+            conflict = (
+                "ON CONFLICT(image_hash, ord) DO UPDATE SET "
+                "translation=excluded.translation, box_json=excluded.box_json, "
+                "source_raw=excluded.source_raw, engine=excluded.engine, "
+                "writing_direction=excluded.writing_direction, alignment=excluded.alignment, "
+                "text_color=excluded.text_color, background_color=excluded.background_color, "
+                "status=excluded.status, version=segments.version + 1, "
+                "updated_at=datetime('now') WHERE segments.status != 'confirmed'"
+            )
+        else:
+            conflict = "ON CONFLICT(image_hash, ord) DO NOTHING"
         cursor = self._conn.execute(
-            f"INSERT INTO segments ({columns}) VALUES ({placeholders}) "
-            "ON CONFLICT(image_hash, ord) DO NOTHING",
+            f"INSERT INTO segments ({columns}) VALUES ({placeholders}) {conflict}",
             (
                 image_hash,
                 series_id,

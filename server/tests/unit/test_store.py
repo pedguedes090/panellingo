@@ -265,6 +265,55 @@ def test_migrates_duplicate_segment_rows_and_enforces_uniqueness(tmp_path) -> No
     assert [segment["translation"] for segment in store.image_segments("img")] == ["AA", "BB"]
 
 
+def test_refresh_upsert_replaces_draft_and_refined_never_confirmed(
+    store: TranslationStore,
+) -> None:
+    store.save_translation(
+        "img",
+        "op",
+        "stub",
+        [
+            {
+                "source": "a",
+                "translation": "draft A",
+                "box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.1},
+            },
+            {
+                "source": "b",
+                "translation": "draft B",
+                "box": {"x": 0.5, "y": 0.5, "w": 0.2, "h": 0.1},
+            },
+            {
+                "source": "c",
+                "translation": "draft C",
+                "box": {"x": 0.7, "y": 0.7, "w": 0.2, "h": 0.1},
+            },
+        ],
+    )
+    segments = store.image_segments("img")
+    store.update_translation(segments[1]["id"], "hand B", segments[1]["version"])
+    store.mark_refined(segments[2]["id"], "refined C")
+
+    store.save_translation(
+        "img",
+        "op",
+        "lens",
+        [
+            {"source": "a", "translation": "new A", "box": {}},
+            {"source": "b", "translation": "new B", "box": {}},
+            {"source": "c", "translation": "new C", "box": {}},
+        ],
+        refresh=True,
+    )
+    rows = {segment["source_raw"]: segment for segment in store.image_segments("img")}
+    assert len(rows) == 3  # refreshed in place, no duplicates
+    assert rows["a"]["translation"] == "new A"  # draft overwritten
+    assert rows["a"]["version"] == segments[0]["version"] + 1
+    assert rows["b"]["translation"] == "hand B"  # the hand edit survives a refresh
+    assert rows["b"]["status"] == "confirmed"
+    assert rows["c"]["translation"] == "new C"  # refined is machine output, refresh may move it
+
+
 def test_mark_refined_updates_draft_and_refined_but_not_confirmed(
     store: TranslationStore,
 ) -> None:

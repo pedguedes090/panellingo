@@ -110,6 +110,23 @@ async def test_metrics_are_flushed_once_per_translate(tmp_path) -> None:
 
 
 @pytest.mark.anyio
+async def test_refresh_reruns_engine_and_post_edit_without_touching_confirmed(tmp_path) -> None:
+    editor = StubEditor()
+    service, engine, store = _service(tmp_path, editor)
+    await service.translate(b"png")
+    second = await service.translate(b"png", refresh=True)
+    assert engine.calls == 2  # the image cache did not answer
+    assert store.metrics().get("image_hit", 0) == 0
+    assert second.cached is False
+    assert all(region.cached is False for region in second.regions)
+    image_hash = store.list_segments()[0]["image_hash"]
+    rows = {segment["source_raw"]: segment for segment in store.image_segments(image_hash)}
+    assert rows["おはよう"]["translation"] == "Chào buổi sáng (edited)"  # post-edit ran again
+    assert rows["おはよう"]["version"] == 2  # bumped, so other clients get a 409
+    assert len(rows) == 2  # refreshed in place, no duplicates
+
+
+@pytest.mark.anyio
 async def test_concurrent_same_image_translates_do_not_duplicate_segments(tmp_path) -> None:
     store = TranslationStore(str(tmp_path / "svc.db"))
     engine = YieldingEngine()

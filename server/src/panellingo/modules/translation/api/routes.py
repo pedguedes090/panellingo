@@ -49,6 +49,7 @@ async def translate(
         chapter=body.chapter,
         page=body.page,
         pad=body.pad,
+        refresh=body.refresh,
     )
     return TranslateResponse(
         source=result.source,

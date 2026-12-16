@@ -72,12 +72,14 @@ class TranslationService:
         chapter: int | None = None,
         page: int | None = None,
         pad: float | None = None,
+        refresh: bool = False,
     ) -> TranslationResult:
         started = monotonic()
         image_hash = hashlib.sha256(image_bytes).hexdigest()
         metrics: dict[str, int] = {"translate_total": 1}
 
-        known = self._store.get_image(image_hash)
+        # refresh re-runs everything: no image cache, no translation memory.
+        known = None if refresh else self._store.get_image(image_hash)
         if known is not None:
             segments = self._store.image_segments(image_hash)
             if segments:
@@ -109,7 +111,9 @@ class TranslationService:
         for region in originals:
             source_norm = normalize_source(region.source)
             hit = (
-                self._store.find_cached_translation(source_norm, series_id) if source_norm else None
+                self._store.find_cached_translation(source_norm, series_id)
+                if source_norm and not refresh
+                else None
             )
             if source_norm and any(term_matches(needle, source_norm) for needle in needles):
                 glossary_hits += 1
@@ -183,6 +187,7 @@ class TranslationService:
             page=page,
             width=output.image_size[0],
             height=output.image_size[1],
+            refresh=refresh,
         )
         cached_flags = [bool(draft.get("cached")) for draft in drafts]
         regions = tuple(

@@ -44,6 +44,7 @@ class TranslateRequest(BaseModel):
     chapter: int | None = None
     page: int | None = None
     pad: float | None = Field(default=None, ge=1.0, le=3.0)
+    refresh: bool = False  # skip both caches; never overwrites a confirmed row
 
     @field_validator("image")
     @classmethod

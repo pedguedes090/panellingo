@@ -57,7 +57,7 @@ a connection test and the glossary editor.
 | Method | Path | Purpose |
 |---|---|---|
 | GET | `/v1/ping` | health, engine name, whether post-edit is configured |
-| POST | `/v1/translate` | `{image, series_id, chapter?, page?, pad?}` → regions with geometry |
+| POST | `/v1/translate` | `{image, series_id, chapter?, page?, pad?, refresh?}` → regions with geometry |
 | GET | `/v1/segments` | `?series_id&chapter&since&limit` |
 | GET | `/v1/segments/{id}` | one segment |
 | GET | `/v1/segments/{id}/history` | previous versions of an edited line |
@@ -145,6 +145,9 @@ Two levels, both per text region rather than per screenshot:
   at 0 ms, no OCR call).
 - **normalised source text** — `NFKC`, trimmed, lower-cased. Same series first, then any series, so a
   line translated once anywhere is reused. Confirmed (hand-edited) lines win over drafts.
+- **`refresh: true`** on `/v1/translate` bypasses both caches: the engine and post-edit run again and
+  `draft`/`refined` rows are overwritten in place (version +1, so other clients get a 409), while a
+  `confirmed` row is never touched.
 
 Schema: `series → images → segments`, plus `segment_history` (every hand edit is kept), `terms`,
 `term_aliases`, `settings`, `metrics`. A v1 database is migrated in place and kept as

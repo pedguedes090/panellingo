@@ -83,6 +83,15 @@ def test_translate_second_call_is_cached(client: TestClient) -> None:
     assert all(region["cached"] for region in body["regions"])
 
 
+def test_translate_refresh_bypasses_the_caches(client: TestClient) -> None:
+    client.post("/v1/translate", json=_payload())
+    body = client.post("/v1/translate", json=_payload(refresh=True)).json()
+    assert body["cached"] is False
+    assert all(region["cached"] is False for region in body["regions"])
+    segments = client.get("/v1/segments").json()["segments"]
+    assert len(segments) == 2  # still one row per region: refreshed in place
+
+
 def test_translate_accepts_data_url_and_chapter(client: TestClient) -> None:
     encoded = base64.b64encode(b"png").decode()
     body = client.post(

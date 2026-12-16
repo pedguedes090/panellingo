@@ -67,6 +67,10 @@ class TranslateResponse(BaseModel):
     image_height: int = 0
     detected_language: str = ""
     regions: list[RegionModel] = []
+    # The composited overlay picture (base64 PNG): every block's text area
+    # erased the way Chromium's renderer does, with the refined text fitted
+    # in. Clients stamp it over the page; None means "render the boxes".
+    overlay_image: str | None = None
     timings_ms: dict[str, float] = {}
 
 

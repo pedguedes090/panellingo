@@ -8,6 +8,7 @@ from typing import Any
 from panellingo.core.config import Settings, get_settings
 from panellingo.core.events import EventBus, bus
 from panellingo.core.exceptions import NotFoundError
+from panellingo.infrastructure.overlay import render_overlay
 from panellingo.modules.translation.domain.entities import (
     Box,
     EngineOutput,
@@ -85,8 +86,20 @@ class TranslationService:
             if segments:
                 metrics["image_hit"] = 1
                 regions = tuple(_segment_to_region(segment, cached=True) for segment in segments)
+                overlay_started = monotonic()
+                overlay_image = render_overlay(image_bytes, regions)
+                overlay_ms = (monotonic() - overlay_started) * 1000
+                if overlay_image:
+                    metrics["overlay_render"] = 1
                 self._store.bump_many(metrics)
-                return self._result(regions, known.get("engine") or self.engine_name, True, started)
+                return self._result(
+                    regions,
+                    known.get("engine") or self.engine_name,
+                    True,
+                    started,
+                    overlay_image=overlay_image,
+                    extra={"overlay": overlay_ms},
+                )
 
         output: EngineOutput = await self._engine.translate(image_bytes)
         engine_ms = (monotonic() - started) * 1000
@@ -132,6 +145,7 @@ class TranslationService:
                         "alignment": hit.get("alignment") or region.alignment,
                         "text_color": region.text_color,
                         "background_color": region.background_color,
+                        "line_boxes": list(region.line_boxes),
                         "engine": hit.get("engine") or self.engine_name,
                         "cached": True,
                     }
@@ -149,6 +163,7 @@ class TranslationService:
                     "alignment": region.alignment,
                     "text_color": region.text_color,
                     "background_color": region.background_color,
+                    "line_boxes": list(region.line_boxes),
                     "engine": self.engine_name,
                     "cached": False,
                 }
@@ -178,6 +193,15 @@ class TranslationService:
         if glossary_hits:
             metrics["glossary_hit"] = metrics.get("glossary_hit", 0) + glossary_hits
 
+        # The overlay is composited after the post-edit so the picture carries
+        # the refined text; a failure leaves it None and the client keeps its
+        # own box rendering.
+        overlay_started = monotonic()
+        overlay_image = render_overlay(image_bytes, drafts)
+        overlay_ms = (monotonic() - overlay_started) * 1000
+        if overlay_image:
+            metrics["overlay_render"] = 1
+
         stored = self._store.save_translation(
             image_hash=image_hash,
             series_id=series_id,
@@ -205,7 +229,13 @@ class TranslationService:
             False,
             started,
             image_size=output.image_size,
-            extra={"ocr": engine_ms, "refine": refine_ms, "cached_regions": cached_hits},
+            overlay_image=overlay_image,
+            extra={
+                "ocr": engine_ms,
+                "refine": refine_ms,
+                "overlay": overlay_ms,
+                "cached_regions": cached_hits,
+            },
         )
         self._store.bump_many(metrics)
         self._events.publish(
@@ -265,6 +295,7 @@ class TranslationService:
         started: float,
         image_size: tuple[int, int] = (0, 0),
         extra: dict[str, float] | None = None,
+        overlay_image: str | None = None,
     ) -> TranslationResult:
         regions = tuple(regions)
         timings = {"total": round((monotonic() - started) * 1000, 2), **(extra or {})}
@@ -278,4 +309,5 @@ class TranslationService:
             engine=engine,
             cached=cached,
             timings_ms=timings,
+            overlay_image=overlay_image,
         )

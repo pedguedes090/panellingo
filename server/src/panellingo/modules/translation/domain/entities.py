@@ -67,6 +67,9 @@ class EngineRegion:
     alignment: str = "left"
     text_color: str | None = None
     background_color: str | None = None
+    # The engine's per-line boxes inside the block, when it reports them:
+    # the hull of their corners is exactly what the original text covered.
+    line_boxes: tuple[Box, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -113,3 +116,6 @@ class TranslationResult:
     cached: bool = False
     detected_language: str = ""
     timings_ms: dict[str, float] = field(default_factory=dict)
+    # The composited overlay picture (base64 PNG), when it could be rendered:
+    # hull-erase of every block's line boxes with the refined text fitted in.
+    overlay_image: str | None = None

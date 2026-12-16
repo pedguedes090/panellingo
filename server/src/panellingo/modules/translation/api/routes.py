@@ -59,6 +59,7 @@ async def translate(
         image_width=result.image_size[0],
         image_height=result.image_size[1],
         regions=[RegionModel(**asdict(region)) for region in result.regions],
+        overlay_image=result.overlay_image,
         timings_ms=result.timings_ms,
     )
 

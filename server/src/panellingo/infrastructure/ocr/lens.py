@@ -107,11 +107,13 @@ def build_regions(result: dict[str, Any]) -> EngineOutput:
         if not lines:
             continue
         box: Box | None = None
+        line_boxes: list[Box] = []
         for line in lines:
             geometry = line.get("geometry")
             if not geometry:
                 continue
             line_box = _line_box(geometry, scale)
+            line_boxes.append(line_box)
             box = line_box if box is None else box.union(line_box)
         if box is None:
             continue
@@ -138,26 +140,30 @@ def build_regions(result: dict[str, Any]) -> EngineOutput:
                 alignment=_normalise_alignment(block.get("alignment")),
                 text_color=_argb_to_hex(text_color),
                 background_color=_argb_to_hex(background),
+                line_boxes=tuple(line_boxes),
             )
         )
 
     if not regions and paragraphs:
         # No per-block translation (unsupported target, or OCR-only reply): keep the
         # geometry so the client can still outline what was read.
-        whole = result.get("translated_text") or ""
-        box: Box | None = None
+        whole_text = result.get("translated_text") or ""
+        whole: Box | None = None
+        paragraph_boxes: list[Box] = []
         for paragraph in paragraphs:
             geometry = paragraph.get("geometry")
             if not geometry:
                 continue
             paragraph_box = _line_box(geometry, scale)
-            box = paragraph_box if box is None else box.union(paragraph_box)
-        if box is not None:
+            paragraph_boxes.append(paragraph_box)
+            whole = paragraph_box if whole is None else whole.union(paragraph_box)
+        if whole is not None:
             regions.append(
                 EngineRegion(
                     source="\n".join((p.get("text") or "").strip() for p in paragraphs).strip(),
-                    translation=whole.strip(),
-                    box=box,
+                    translation=whole_text.strip(),
+                    box=whole,
+                    line_boxes=tuple(paragraph_boxes),
                 )
             )
 

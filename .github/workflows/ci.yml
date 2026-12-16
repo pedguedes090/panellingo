@@ -74,8 +74,9 @@ jobs:
       # licenses and install the packages directly.
       - name: SDK packages
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          yes | "$sdkmanager" --licenses > /dev/null || true
+          "$sdkmanager" "platforms;android-35" "build-tools;35.0.0"
       - uses: actions/cache@v4
         with:
           path: |
@@ -118,6 +119,8 @@ jobs:
             extension/tests/out/options.png
             extension/tests/out/options.html
             extension/tests/out/server.log
+            extension/tests/out/chrome.log
+            extension/tests/out/load.err
           if-no-files-found: ignore
 
   package:

@@ -1,3 +1,4 @@
+import httpx
 import pytest
 
 from panellingo.core.config import Settings
@@ -61,3 +62,26 @@ async def test_refine_survives_unreachable_provider() -> None:
     )
     outcome = await editor.refine([{"index": 0, "source": "a", "translation": "b"}], [], {})
     assert outcome == {}
+
+
+@pytest.mark.anyio
+async def test_refine_drops_indexes_outside_the_batch(monkeypatch) -> None:
+    content = '[{"i": 1, "t": "Ok"}, {"i": 7, "t": "Trôi"}, {"i": -1, "t": "Âm"}]'
+    transport = httpx.MockTransport(
+        lambda request: httpx.Response(200, json={"choices": [{"message": {"content": content}}]})
+    )
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "panellingo.infrastructure.llm.httpx.AsyncClient",
+        lambda *args, **kwargs: real_client(transport=transport),
+    )
+    editor = PostEditor(Settings(llm_api_key="k"))
+    outcome = await editor.refine(
+        [
+            {"index": 0, "source": "a", "translation": "b"},
+            {"index": 1, "source": "c", "translation": "d"},
+        ],
+        [],
+        {},
+    )
+    assert outcome == {1: "Ok"}

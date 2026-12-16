@@ -84,7 +84,10 @@ class PostEditor:
             content = response.json()["choices"][0]["message"]["content"]
         except (KeyError, IndexError, ValueError, TypeError):
             return {}
-        return self.parse(content)
+        # A model that renumbers hallucinates: an index outside the batch would
+        # silently land on another bubble, so out-of-range answers are dropped.
+        parsed = self.parse(content)
+        return {index: text for index, text in parsed.items() if 0 <= index < len(items)}
 
     @staticmethod
     def parse(content: str) -> dict[int, str]:

@@ -40,6 +40,22 @@ def test_build_messages_injects_glossary_and_style() -> None:
     assert '"s": "ルフィ"' in user
 
 
+def test_build_messages_only_includes_terms_present_in_the_batch() -> None:
+    editor = PostEditor(Settings(llm_api_key="k"))
+    glossary = [
+        {"source_term": "ルフィ", "target_term": "Luffy"},
+        {"source_term": "ゾロ", "target_term": "Zoro"},
+    ]
+    messages = editor.build_messages(
+        [{"index": 0, "source": "ゾロが来た", "translation": "Zoro đến"}],
+        glossary,
+        {},
+    )
+    user = messages[1]["content"]
+    assert "ゾロ -> Zoro" in user
+    assert "ルフィ -> Luffy" not in user
+
+
 def test_disabled_without_key_returns_empty() -> None:
     editor = PostEditor(Settings(llm_api_key=""))
     assert editor.enabled is False

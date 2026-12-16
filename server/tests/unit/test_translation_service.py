@@ -1,8 +1,11 @@
 import asyncio
+import json
 
+import httpx
 import pytest
 
 from panellingo.core.config import Settings
+from panellingo.infrastructure.llm import PostEditor
 from panellingo.modules.translation.domain.entities import Box, EngineOutput, EngineRegion
 from panellingo.modules.translation.repository.store import TranslationStore
 from panellingo.modules.translation.service.translation_service import TranslationService
@@ -147,6 +150,46 @@ async def test_glossary_and_settings_reach_the_editor(tmp_path) -> None:
     assert editor.glossary[0]["target_term"] == "Chào nhé"
     assert editor.settings["tone"] == "casual"
     assert store.stats()["glossary_hits"] == 1
+
+
+@pytest.mark.anyio
+async def test_post_editor_only_gets_glossary_terms_in_the_batch(tmp_path, monkeypatch) -> None:
+    captured: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        captured.append(body["messages"][1]["content"])
+        return httpx.Response(200, json={"choices": [{"message": {"content": "[]"}}]})
+
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "panellingo.infrastructure.llm.httpx.AsyncClient",
+        lambda *args, **kwargs: real_client(transport=httpx.MockTransport(handler)),
+    )
+    store = TranslationStore(str(tmp_path / "svc.db"))
+    editor = PostEditor(Settings(llm_api_key="k"))
+    service = TranslationService(
+        StubEngine(), store, editor, settings=Settings(db_path=str(tmp_path / "svc.db"))
+    )
+    store.save_term("default", "おはよう", "Chào nhé")
+    store.save_term("default", "ゾロ", "Zoro")
+    await service.translate(b"png")
+    user = captured[0]
+    assert "おはよう -> Chào nhé" in user  # in the batch, so it is injected
+    assert "ゾロ -> Zoro" not in user  # not in the batch, so the prompt stays small
+
+
+@pytest.mark.anyio
+async def test_glossary_hits_need_a_real_word_match(tmp_path) -> None:
+    editor = StubEditor()
+    regions = [
+        EngineRegion(source="I said hi", translation="Tôi chào", box=Box(0.1, 0.1, 0.2, 0.1))
+    ]
+    service, _, store = _service(tmp_path, editor, regions)
+    store.save_term("", "AI", "trí tuệ nhân tạo")
+    await service.translate(b"png")
+    # "said" contains "ai" as a substring; the word-boundary check must not count it
+    assert store.stats()["glossary_hits"] == 0
 
 
 @pytest.mark.anyio

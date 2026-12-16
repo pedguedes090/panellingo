@@ -14,6 +14,7 @@ from panellingo.modules.translation.domain.entities import (
     TextRegion,
     TranslationResult,
 )
+from panellingo.modules.translation.domain.glossary import term_matches
 from panellingo.modules.translation.domain.protocols import OcrEngine, PostEditor
 from panellingo.modules.translation.repository.store import TranslationStore, normalize_source
 
@@ -89,7 +90,15 @@ class TranslationService:
 
         padding = pad if pad is not None else self.settings.region_padding
         glossary = self._store.list_terms(series_id)
-        alias_index = self._store.alias_index(series_id)
+        needles = [
+            needle
+            for term in glossary
+            for needle in [
+                str(term.get("source_term") or ""),
+                *(str(alias) for alias in term.get("aliases", [])),
+            ]
+            if needle
+        ]
         originals = [region for region in output.regions if region.translation.strip()]
 
         drafts: list[dict[str, Any]] = []
@@ -101,7 +110,7 @@ class TranslationService:
             hit = (
                 self._store.find_cached_translation(source_norm, series_id) if source_norm else None
             )
-            if source_norm and any(term in source_norm for term in alias_index):
+            if source_norm and any(term_matches(needle, source_norm) for needle in needles):
                 glossary_hits += 1
             if hit is not None:
                 cached_hits += 1

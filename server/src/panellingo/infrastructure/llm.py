@@ -7,6 +7,7 @@ from typing import Any
 import httpx
 
 from panellingo.core.config import Settings, get_settings
+from panellingo.modules.translation.domain.glossary import relevant_terms
 
 SYSTEM_PROMPT = (
     "Bạn là biên tập viên dịch truyện tranh (manga/manhwa/manhua) sang tiếng Việt. "
@@ -38,10 +39,14 @@ class PostEditor:
         glossary: list[dict[str, Any]],
         settings: dict[str, str] | None = None,
     ) -> list[dict[str, str]]:
+        # Only the terms this batch actually uses go into the prompt: a series
+        # glossary can be hundreds of lines, and unused terms bloat the request
+        # and invite the model to force them in.
+        sources = [str(item.get("source") or "") for item in items]
         terms = "\n".join(
             f"- {term['source_term']} -> {term['target_term']}"
             + (f" (bí danh: {', '.join(term['aliases'])})" if term.get("aliases") else "")
-            for term in glossary
+            for term in relevant_terms(sources, glossary)
         )
         style = "\n".join(f"- {key}: {value}" for key, value in (settings or {}).items())
         payload = json.dumps(

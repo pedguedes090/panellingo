@@ -56,7 +56,9 @@ final class PanellingoClientTests: XCTestCase {
         PanellingoClient(baseURL: baseURL, transport: transport)
     }
 
-    private func json(_ status: Int = 200, _ body: String) -> HTTPResponse {
+    // Body first and the status as a label: a defaulted leading parameter cannot
+    // be skipped positionally, so `json(<body>)` would bind into `status: Int`.
+    private func json(_ body: String, status: Int = 200) -> HTTPResponse {
         HTTPResponse(status: status, headers: ["content-type": "application/json"], body: Data(body.utf8))
     }
 
@@ -128,7 +130,7 @@ final class PanellingoClientTests: XCTestCase {
 
     func testConflictIsSurfacedNotSwallowed() async throws {
         let transport = MockTransport(responses: [
-            json(409, #"{"detail": "segment 4 is at version 3, not 2", "error": "conflict"}"#)
+            json(#"{"detail": "segment 4 is at version 3, not 2", "error": "conflict"}"#, status: 409)
         ])
         do {
             _ = try await client(transport).updateSegment(id: 4, translation: "x", version: 2)
@@ -140,7 +142,7 @@ final class PanellingoClientTests: XCTestCase {
     }
 
     func testNotFoundAndEngineFailuresAreDistinguished() async throws {
-        let missing = MockTransport(responses: [json(404, #"{"detail": "segment 9 not found", "error": "not_found"}"#)])
+        let missing = MockTransport(responses: [json(#"{"detail": "segment 9 not found", "error": "not_found"}"#, status: 404)])
         do {
             _ = try await client(missing).segment(id: 9)
             XCTFail("expected not found")
@@ -148,7 +150,7 @@ final class PanellingoClientTests: XCTestCase {
             guard case .notFound = error else { return XCTFail("wrong error: \(error)") }
         }
 
-        let engine = MockTransport(responses: [json(502, #"{"detail": "lens timed out", "error": "engine"}"#)])
+        let engine = MockTransport(responses: [json(#"{"detail": "lens timed out", "error": "engine"}"#, status: 502)])
         do {
             _ = try await client(engine).translate(TranslateRequest(imageBase64: "AA=="))
             XCTFail("expected an engine failure")
@@ -160,7 +162,7 @@ final class PanellingoClientTests: XCTestCase {
 
     func testValidationErrorsWithAnArrayDetailStillProduceAMessage() async throws {
         let transport = MockTransport(responses: [
-            json(422, #"{"detail": [{"msg": "pad must be <= 3"}, {"msg": "image must be valid base64"}]}"#)
+            json(#"{"detail": [{"msg": "pad must be <= 3"}, {"msg": "image must be valid base64"}]}"#, status: 422)
         ])
         do {
             _ = try await client(transport).translate(TranslateRequest(imageBase64: "!!"))

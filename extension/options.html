@@ -114,10 +114,18 @@
   </section>
 
   <section>
-    <h2>Rendering</h2>
+    <h2>Scanning</h2>
+    <div class="check">
+      <input type="radio" name="scanmode" id="modePages" value="pages" />
+      <span>Page images — each <code>&lt;img&gt;</code> page is translated whole, with slices of the pages above and below as seam context so a bubble cut by the reader is still read complete</span>
+    </div>
+    <div class="check">
+      <input type="radio" name="scanmode" id="modeStrip" value="strip" />
+      <span>Full-page strip — the page is captured from top to bottom by scrolling (for readers that draw into a <code>canvas</code>), cut into bands at quiet rows so no band slices a bubble</span>
+    </div>
     <div class="check">
       <input id="auto" type="checkbox" />
-      <span>Follow the page as you read: one click scans the viewport, then every new band translates as you scroll — uncheck to drag around a single bubble instead</span>
+      <span>Start automatically when the page opens or the icon is clicked — uncheck to drag around a single bubble instead</span>
     </div>
     <div class="check">
       <input id="showSource" type="checkbox" />

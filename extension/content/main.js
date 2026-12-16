@@ -45,6 +45,7 @@
     render.setFidelity(Boolean(state.settings.fidelity));
     render.setShowSource(Boolean(state.settings.showSource));
     render.setSeries(state.settings.series || 'default');
+    render.setMode(state.settings.mode === 'strip' ? 'strip' : 'pages');
     return state.settings;
   }
 
@@ -100,6 +101,11 @@
       } catch (error) {
         /* options page is a nicety, never break the page over it */
       }
+    },
+    onMode: async (next) => {
+      state.settings = await api.setSettings({ mode: next });
+      render.setMode((state.settings || {}).mode === 'strip' ? 'strip' : 'pages');
+      await beginAuto();
     }
   });
 
@@ -181,6 +187,9 @@
 
   async function sessionScan() {
     if (!session.active || document.hidden) return;
+    // Full-strip mode covered the page top to bottom in one pass; nothing
+    // re-fires while reading it.
+    if ((state.settings || {}).mode === 'strip') return;
     // Newly loaded chapter pages come first: they are whole images and join
     // the seam context of their neighbours. While a scan is already running
     // the scroll events just wait for its next stop.
@@ -496,10 +505,178 @@
   async function beginAuto() {
     state.generation += 1;
     state.scannedSrcs = new Set();
+    const mode = (state.settings || {}).mode === 'strip' ? 'strip' : 'pages';
+    if (mode === 'strip') {
+      await scanStrip();
+      return;
+    }
     render.clear();
     const hadImages = await scanImages();
     armSession();
     if (!hadImages) sessionScan();
+  }
+
+  // Full-strip mode ("full"): many readers paint their pages into a canvas,
+  // where no <img> exists to fetch - the only pixels are the tab's own. The
+  // page is captured from its top to its bottom the hard way: scroll step by
+  // step, capture each viewport, and stack the tiles into one long strip.
+  // The strip is cut into bands of at most 1600 device px - the Lens budget,
+  // so nothing is downscaled - at quiet rows (no ink), so no band ever
+  // slices a bubble; each band is translated whole and its overlay stamped
+  // back over the page at the exact rows it came from. Progress rides on
+  // the action badge: the toolbar stays out of the captures.
+  const STRIP_BAND_PX = 1500;
+  const STRIP_CUT_WINDOW = 160;
+  const STRIP_SEGMENT_PX = 24000; // canvas height caps at 32767
+  const STRIP_SCROLLBAR_PX = 16; // CSS px of scrollbar cropped from the stamps
+  const STRIP_TILE_SETTLE_MS = 560; // lazy render + the 2 captures/second cap
+
+  function quietRowNear(mapData, width, height, centre, halfWindow) {
+    // The row whose pixels hew closest to their middle pixel: a gutter, a
+    // panel border, anything without ink. Cuts land there, never in a bubble.
+    const from = Math.max(1, Math.round(centre - halfWindow));
+    const to = Math.min(height - 2, Math.round(centre + halfWindow));
+    let best = Math.round(centre);
+    let bestScore = Infinity;
+    for (let y = from; y <= to; y += 1) {
+      const row = y * width * 4;
+      const mid = row + (width >> 1) * 4;
+      const mr = mapData[mid];
+      const mg = mapData[mid + 1];
+      const mb = mapData[mid + 2];
+      let busy = 0;
+      for (let x = 0; x < width; x += 2) {
+        const i = row + x * 4;
+        if (
+          Math.abs(mapData[i] - mr) > 26 ||
+          Math.abs(mapData[i + 1] - mg) > 26 ||
+          Math.abs(mapData[i + 2] - mb) > 26
+        ) {
+          busy += 1;
+        }
+      }
+      if (busy < bestScore) {
+        bestScore = busy;
+        best = y;
+        if (busy === 0) break;
+      }
+    }
+    return best;
+  }
+
+  async function scanStrip() {
+    const settings = state.settings || (await loadSettings());
+    const generation = state.generation;
+    const startedY = window.scrollY;
+    state.scanning = true;
+    try {
+      render.clear(); // the toolbar would photobomb every tile
+      window.scrollTo(0, 0);
+      await sleep(STRIP_TILE_SETTLE_MS);
+      const probe = await loadImageElement((await api.capture()).dataUrl);
+      const scale = probe.naturalWidth / Math.max(1, window.innerWidth);
+      const tileW = probe.naturalWidth;
+      const cssTileH = window.innerHeight;
+
+      for (let segStart = 0; ; segStart += Math.floor(STRIP_SEGMENT_PX / scale)) {
+        if (generation !== state.generation) return;
+        const docH = document.documentElement.scrollHeight;
+        const segEnd = Math.min(docH, segStart + Math.floor(STRIP_SEGMENT_PX / scale));
+        if (segEnd <= segStart) break;
+        const canvas = document.createElement('canvas');
+        canvas.width = tileW;
+        canvas.height = Math.ceil((segEnd - segStart) * scale);
+        const ctx2d = canvas.getContext('2d', { alpha: false });
+        if (!ctx2d) throw new Error('decode_failed');
+        ctx2d.fillStyle = '#ffffff';
+        ctx2d.fillRect(0, 0, canvas.width, canvas.height);
+
+        for (let y = segStart; y < segEnd; y += cssTileH) {
+          if (generation !== state.generation) return;
+          window.scrollTo(0, Math.min(y, Math.max(0, docH - cssTileH)));
+          await sleep(STRIP_TILE_SETTLE_MS);
+          let shot;
+          try {
+            shot = await api.capture();
+          } catch (error) {
+            continue; // one failed tile leaves a white gap, not a broken scan
+          }
+          const tile = await loadImageElement(shot.dataUrl);
+          ctx2d.drawImage(tile, 0, Math.round((Math.min(y, docH - cssTileH) - segStart) * scale));
+          api.badge(`${Math.round((Math.min(y, docH - cssTileH) / Math.max(1, docH)) * 100)}%`);
+        }
+
+        const map = document.createElement('canvas');
+        map.width = Math.max(1, Math.round(canvas.width * 0.25));
+        map.height = Math.max(1, Math.round(canvas.height * 0.25));
+        const mctx = map.getContext('2d', { alpha: false });
+        if (!mctx) throw new Error('decode_failed');
+        mctx.drawImage(canvas, 0, 0, canvas.width, canvas.height, 0, 0, map.width, map.height);
+        const mapData = mctx.getImageData(0, 0, map.width, map.height).data;
+
+        const cuts = [0];
+        let target = STRIP_BAND_PX;
+        while (target < canvas.height - 40) {
+          const quiet = quietRowNear(
+            mapData,
+            map.width,
+            map.height,
+            target * 0.25,
+            (STRIP_CUT_WINDOW * 0.25)
+          );
+          cuts.push(Math.round(quiet / 0.25));
+          target = cuts[cuts.length - 1] + STRIP_BAND_PX;
+        }
+        cuts.push(canvas.height);
+
+        for (let b = 0; b < cuts.length - 1; b += 1) {
+          if (generation !== state.generation) return;
+          const y0 = cuts[b];
+          const y1 = cuts[b + 1];
+          if (y1 - y0 < 40) continue;
+          const bandCanvas = document.createElement('canvas');
+          bandCanvas.width = canvas.width;
+          bandCanvas.height = y1 - y0;
+          const bctx = bandCanvas.getContext('2d', { alpha: false });
+          if (!bctx) throw new Error('decode_failed');
+          bctx.drawImage(canvas, 0, y0, canvas.width, y1 - y0, 0, 0, canvas.width, y1 - y0);
+          const result = await api.translate(bandCanvas.toDataURL('image/jpeg', 0.95).split(',')[1], {
+            series: settings.series || 'default',
+            chapter: settings.chapter
+          });
+          if (generation !== state.generation) return;
+          if (!result || !result.overlay_image) continue; // failed band: nothing stamped
+          const overlay = await loadImageElement(`data:image/png;base64,${result.overlay_image}`);
+          const cropW = canvas.width - Math.round(STRIP_SCROLLBAR_PX * scale);
+          const piece = document.createElement('canvas');
+          piece.width = cropW;
+          piece.height = y1 - y0;
+          const pctx = piece.getContext('2d', { alpha: false });
+          if (!pctx) throw new Error('decode_failed');
+          pctx.drawImage(overlay, 0, 0, cropW, y1 - y0, 0, 0, cropW, y1 - y0);
+          render.show(
+            {
+              x: 0,
+              y: segStart + y0 / scale,
+              w: cropW / scale,
+              h: (y1 - y0) / scale
+            },
+            {
+              ...result,
+              overlay_image: piece.toDataURL('image/png').split(',')[1]
+            }
+          );
+          ensureStream();
+          api.badge(`${b + 1}/${cuts.length - 1}`);
+        }
+        if (segEnd >= docH) break;
+      }
+    } finally {
+      window.scrollTo(0, startedY);
+      state.scanning = false;
+      api.badge('');
+      render.flash('full page done');
+    }
   }
 
   // Auto mode (default): the icon or the page load translates every big

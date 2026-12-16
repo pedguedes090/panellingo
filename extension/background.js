@@ -101,6 +101,9 @@ async function handle(message, sender) {
       return translate(message);
     case 'image:fetch':
       return fetchPageImage(message);
+    case 'badge':
+      await chrome.action.setBadgeText({ text: String(message.text || '').slice(0, 4) });
+      return { ok: true };
     case 'segment:update':
       return updateSegment(message);
     case 'settings:get':

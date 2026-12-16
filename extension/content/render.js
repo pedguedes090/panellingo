@@ -13,8 +13,10 @@
     onSeries: null,
     onOptions: null,
     onRefine: null,
+    onMode: null,
     flashTimer: null,
-    series: ''
+    series: '',
+    mode: 'pages'
   };
 
   // ---------------------------------------------------------------- toolbar
@@ -29,6 +31,7 @@
       '<button type="button" data-act="visible" title="Hide or show the translations">hide</button>',
       '<input class="pg-series" data-role="series" spellcheck="false" title="Series id (scopes the glossary and cache)" />',
       '<button type="button" data-act="refine" title="Re-run the AI post-edit over this series">ai</button>',
+      '<button type="button" data-act="mode" title="Scan mode: per page image, or the full strip cut at quiet rows">pages</button>',
       '<button type="button" data-act="options" title="Open settings">set</button>',
       '<button type="button" data-act="close" title="Close everything (Esc)">&times;</button>'
     ].join('');
@@ -62,6 +65,8 @@
       Promise.resolve(state.onRefine()).finally(() => {
         button.disabled = false;
       });
+    } else if (action === 'mode' && state.onMode) {
+      state.onMode(state.mode === 'pages' ? 'strip' : 'pages');
     } else if (action === 'options' && state.onOptions) {
       state.onOptions();
     }
@@ -116,6 +121,16 @@
     if (sourceButton) sourceButton.dataset.active = state.showSource ? '1' : '0';
     const series = bar.querySelector('[data-role="series"]');
     if (series && document.activeElement !== series) series.value = state.series || 'default';
+    const modeButton = bar.querySelector('[data-act="mode"]');
+    if (modeButton) {
+      modeButton.textContent = state.mode === 'strip' ? 'full' : 'pages';
+      modeButton.dataset.active = state.mode === 'strip' ? '1' : '0';
+    }
+  }
+
+  function setMode(mode) {
+    state.mode = mode === 'strip' ? 'strip' : 'pages';
+    updateToolbar();
   }
 
   // ------------------------------------------------------------------ group
@@ -421,6 +436,7 @@
     if (handlers.onSeries) state.onSeries = handlers.onSeries;
     if (handlers.onOptions) state.onOptions = handlers.onOptions;
     if (handlers.onRefine) state.onRefine = handlers.onRefine;
+    if (handlers.onMode) state.onMode = handlers.onMode;
   }
 
   // ------------------------------------------------------------- live update
@@ -498,6 +514,7 @@
     setShowSource,
     setFidelity,
     setSeries,
+    setMode,
     setHandlers,
     flash
   };

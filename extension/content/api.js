@@ -27,6 +27,8 @@
 
   const fetchImage = (url) => send({ type: 'image:fetch', url });
 
+  const badge = (text) => send({ type: 'badge', text }).catch(() => {});
+
   const translate = async (image, options = {}) => {
     const response = await send({
       type: 'translate',
@@ -63,6 +65,7 @@
   window.PanellingoApi = {
     capture,
     fetchImage,
+    badge,
     translate,
     updateSegment,
     getSettings,

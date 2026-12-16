@@ -5,6 +5,7 @@ const defaults = {
   series: 'default',
   chapter: '',
   auto: true,
+  mode: 'pages',
   showSource: false
 };
 
@@ -36,6 +37,8 @@ function fill(settings) {
   el('chapter').value = settings.chapter;
   el('auto').checked = settings.auto !== false;
   el('showSource').checked = Boolean(settings.showSource);
+  const mode = settings.mode === 'strip' ? 'strip' : 'pages';
+  el(mode === 'strip' ? 'modeStrip' : 'modePages').checked = true;
   el('glossarySeries').textContent = settings.series || 'default';
 }
 
@@ -66,6 +69,7 @@ async function save() {
         series: el('series').value.trim() || 'default',
         chapter: el('chapter').value.trim(),
         auto: el('auto').checked,
+        mode: (el('modeStrip').checked ? 'strip' : 'pages'),
         showSource: el('showSource').checked
       }
     });

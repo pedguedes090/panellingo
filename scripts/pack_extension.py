@@ -16,6 +16,11 @@ EXCLUDE_DIRS = {"tests", "out"}
 EXCLUDE_SUFFIXES = {".md", ".pyc"}
 
 
+def pack_bytes(data: bytes) -> bytes:
+    """LF-normalise so the zip is byte-identical from a Windows CRLF checkout and CI."""
+    return data.replace(b"\r\n", b"\n")
+
+
 def iter_files(base: Path):
     for path in sorted(base.rglob("*")):
         if not path.is_file():
@@ -32,7 +37,11 @@ def main() -> int:
     TARGET.parent.mkdir(parents=True, exist_ok=True)
     with zipfile.ZipFile(TARGET, "w", zipfile.ZIP_DEFLATED) as archive:
         for path, relative in iter_files(SOURCE):
-            archive.write(path, relative.as_posix())
+            archive.writestr(
+                zipfile.ZipInfo(relative.as_posix()),
+                pack_bytes(path.read_bytes()),
+                compress_type=zipfile.ZIP_DEFLATED,
+            )
     names = zipfile.ZipFile(TARGET).namelist()
     print(f"{TARGET.relative_to(ROOT)}  ({len(names)} files, {TARGET.stat().st_size} bytes)")
     for name in names:

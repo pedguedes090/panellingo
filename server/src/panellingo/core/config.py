@@ -29,6 +29,7 @@ class Settings(BaseSettings):
     llm_base_url: str = "https://api.openai.com/v1"
     llm_model: str = "gpt-4o-mini"
     llm_timeout: float = 45.0
+    llm_batch_size: int = 12  # max items per post-edit request; larger batches are split
     post_edit_enabled: bool = True
     vision_model: str = ""  # vision OCR model; empty = reuse llm_model
 

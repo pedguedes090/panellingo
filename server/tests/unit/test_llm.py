@@ -1,3 +1,5 @@
+import json
+
 import httpx
 import pytest
 
@@ -85,3 +87,51 @@ async def test_refine_drops_indexes_outside_the_batch(monkeypatch) -> None:
         {},
     )
     assert outcome == {1: "Ok"}
+
+
+def _echo_transport(seen: list[list[int]], fail_on: set[int] = frozenset()):
+    """A provider that echoes every batched item back as {i, t: T<i>}."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        items = json.loads(body["messages"][1]["content"].splitlines()[-1])
+        seen.append([item["i"] for item in items])
+        if seen and len(seen) in fail_on:
+            return httpx.Response(500)
+        reply = json.dumps(
+            [{"i": item["i"], "t": f"T{item['i']}"} for item in items],
+            ensure_ascii=False,
+        )
+        return httpx.Response(200, json={"choices": [{"message": {"content": reply}}]})
+
+    return httpx.MockTransport(handler)
+
+
+def _mocked(monkeypatch, transport: httpx.MockTransport) -> None:
+    real_client = httpx.AsyncClient
+    monkeypatch.setattr(
+        "panellingo.infrastructure.llm.httpx.AsyncClient",
+        lambda *args, **kwargs: real_client(transport=transport),
+    )
+
+
+@pytest.mark.anyio
+async def test_refine_splits_large_batches_and_merges(monkeypatch) -> None:
+    seen: list[list[int]] = []
+    _mocked(monkeypatch, _echo_transport(seen))
+    editor = PostEditor(Settings(llm_api_key="k", llm_batch_size=12))
+    items = [{"index": i, "source": f"s{i}", "translation": f"m{i}"} for i in range(25)]
+    outcome = await editor.refine(items, [], {})
+    assert [len(chunk) for chunk in seen] == [12, 12, 1]
+    assert outcome == {i: f"T{i}" for i in range(25)}
+
+
+@pytest.mark.anyio
+async def test_refine_keeps_chunks_around_a_failed_one(monkeypatch) -> None:
+    seen: list[list[int]] = []
+    _mocked(monkeypatch, _echo_transport(seen, fail_on={2}))
+    editor = PostEditor(Settings(llm_api_key="k", llm_batch_size=2))
+    items = [{"index": i, "source": f"s{i}", "translation": f"m{i}"} for i in range(6)]
+    outcome = await editor.refine(items, [], {})
+    assert [len(chunk) for chunk in seen] == [2, 2, 2]  # every chunk was still sent
+    assert outcome == {0: "T0", 1: "T1", 4: "T4", 5: "T5"}  # the 500 only ate its own chunk

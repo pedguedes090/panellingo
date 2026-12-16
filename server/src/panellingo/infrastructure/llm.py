@@ -64,7 +64,26 @@ class PostEditor:
         if not items or not self.enabled:
             return {}
         config = self._settings or get_settings()
-        messages = self.build_messages(items, glossary or [], settings or {})
+        # A dense page (30+ bubbles) does not fit one request inside llm_timeout:
+        # split it, and let one failing chunk cost only itself.
+        results: dict[int, str] = {}
+        chunk_size = max(1, config.llm_batch_size)
+        for start in range(0, len(items), chunk_size):
+            chunk = items[start : start + chunk_size]
+            results.update(
+                await self._refine_chunk(config, chunk, len(items), glossary or [], settings or {})
+            )
+        return results
+
+    async def _refine_chunk(
+        self,
+        config: Settings,
+        items: list[dict[str, Any]],
+        total: int,
+        glossary: list[dict[str, Any]],
+        settings: dict[str, str],
+    ) -> dict[int, str]:
+        messages = self.build_messages(items, glossary, settings)
         try:
             async with httpx.AsyncClient(timeout=config.llm_timeout) as client:
                 response = await client.post(
@@ -86,8 +105,9 @@ class PostEditor:
             return {}
         # A model that renumbers hallucinates: an index outside the batch would
         # silently land on another bubble, so out-of-range answers are dropped.
+        # The bound is the whole batch: chunk items keep their global indexes.
         parsed = self.parse(content)
-        return {index: text for index, text in parsed.items() if 0 <= index < len(items)}
+        return {index: text for index, text in parsed.items() if 0 <= index < total}
 
     @staticmethod
     def parse(content: str) -> dict[int, str]:

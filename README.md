@@ -114,6 +114,7 @@ environment.
 | `LLM_MODEL` | `gpt-4o-mini` | post-edit model |
 | `LLM_API_KEY` | *(empty)* | empty ⇒ post-edit is skipped, Lens output is used as-is |
 | `POST_EDIT_ENABLED` | `true` | kill switch for the LLM |
+| `LLM_BATCH_SIZE` | `12` | max items per post-edit request; a bigger page is split and one failing chunk costs only itself |
 | `OCR_ENGINE` | `lens` | `lens` or `vision` — which `OcrEngine` adapter serves `/v1/translate` |
 | `VISION_MODEL` | *(reuses `LLM_MODEL`)* | vision model for `OCR_ENGINE=vision` |
 | `CORS_ORIGINS` | `*` | comma separated |

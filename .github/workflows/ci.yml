@@ -69,9 +69,13 @@ jobs:
         with:
           distribution: temurin
           java-version: "21" # Gradle 8.11.1 refuses JDK 25
-      - uses: android-actions/setup-android@v3
+      # The ubuntu runner ships a full Android SDK; android-actions/setup-android
+      # rejects its preinstalled sdkmanager ("Wrong version"), so accept the
+      # licenses and install the packages directly.
       - name: SDK packages
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: actions/cache@v4
         with:
           path: |

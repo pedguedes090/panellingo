@@ -8,7 +8,7 @@ from typing import Any
 
 from panellingo.core.exceptions import ConflictError, NotFoundError
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS meta (
@@ -56,7 +56,7 @@ CREATE TABLE IF NOT EXISTS segments (
     updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_segments_norm ON segments(source_norm);
-CREATE INDEX IF NOT EXISTS idx_segments_hash ON segments(image_hash, ord);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_segments_hash ON segments(image_hash, ord);
 CREATE INDEX IF NOT EXISTS idx_segments_series ON segments(series_id, chapter, page);
 
 CREATE TABLE IF NOT EXISTS segment_history (
@@ -140,6 +140,7 @@ class TranslationStore:
             return
         columns = {row["name"] for row in self._conn.execute("PRAGMA table_info(segments)")}
         if "box_json" in columns:
+            self._dedupe_segments()
             return
         # v1 kept one row per screenshot; v2 keeps one row per text region.
         self._conn.executescript(
@@ -151,6 +152,22 @@ class TranslationStore:
             CREATE INDEX IF NOT EXISTS idx_segments_legacy_norm ON segments_legacy(source_norm);
             """
         )
+        self._conn.commit()
+
+    def _dedupe_segments(self) -> None:
+        # two concurrent translates of one image could both miss the cache and store the
+        # same (image_hash, ord) twice; keep the oldest row, then let the UNIQUE index
+        # from _SCHEMA take over.
+        row = self._conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type='index' AND name='idx_segments_hash'"
+        ).fetchone()
+        if row and "UNIQUE" in (row["sql"] or "").upper():
+            return
+        self._conn.execute(
+            "DELETE FROM segments WHERE id NOT IN "
+            "(SELECT MIN(id) FROM segments GROUP BY image_hash, ord)"
+        )
+        self._conn.execute("DROP INDEX IF EXISTS idx_segments_hash")
         self._conn.commit()
 
     def _set_meta(self, key: str, value: str) -> None:
@@ -255,7 +272,8 @@ class TranslationStore:
         ).replace(" ", ", ")
         placeholders = ", ".join("?" * 15)
         cursor = self._conn.execute(
-            f"INSERT INTO segments ({columns}) VALUES ({placeholders})",
+            f"INSERT INTO segments ({columns}) VALUES ({placeholders}) "
+            "ON CONFLICT(image_hash, ord) DO NOTHING",
             (
                 image_hash,
                 series_id,

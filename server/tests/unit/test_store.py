@@ -9,7 +9,7 @@ def store(tmp_path) -> TranslationStore:
 
 
 def test_schema_version(store: TranslationStore) -> None:
-    assert store.schema_version() == 2
+    assert store.schema_version() == 3
 
 
 def test_wal_enabled(store: TranslationStore) -> None:
@@ -45,6 +45,28 @@ def test_save_and_read_regions(store: TranslationStore) -> None:
     assert [segment["ord"] for segment in segments] == [0, 1]
     assert segments[0]["box"]["w"] == 0.3
     assert store.list_segments(series_id="onepiece", chapter=3)[1]["translation"] == "Hải tặc"
+
+
+def test_save_translation_twice_keeps_one_row_per_region(store: TranslationStore) -> None:
+    regions = [
+        {"source": "おはよう", "translation": "Chào buổi sáng", "box": {"x": 0.1, "y": 0.2}},
+        {"source": "海賊", "translation": "Hải tặc", "box": {"x": 0.5, "y": 0.6}},
+    ]
+    first = store.save_translation("img", "op", "stub", [dict(region) for region in regions])
+    second = store.save_translation("img", "op", "stub", [dict(region) for region in regions])
+    assert len(first) == 2 and len(second) == 2
+    assert [segment["ord"] for segment in second] == [0, 1]
+    assert store.stats()["segments"] == 2
+
+
+def test_save_translation_keeps_edited_segments(store: TranslationStore) -> None:
+    store.save_translation("img", "s", "stub", [{"source": "a", "translation": "A", "box": {}}])
+    segment = store.image_segments("img")[0]
+    store.update_translation(segment["id"], "sửa tay", segment["version"])
+    store.save_translation("img", "s", "stub", [{"source": "a", "translation": "A2", "box": {}}])
+    kept = store.get_segment(segment["id"])
+    assert kept["translation"] == "sửa tay" and kept["status"] == "confirmed"
+    assert store.stats()["segments"] == 1
 
 
 def test_cache_lookup_prefers_same_series(store: TranslationStore) -> None:
@@ -173,7 +195,64 @@ def test_migrates_v1_schema(tmp_path) -> None:
     conn.close()
 
     store = TranslationStore(str(path))
-    assert store.schema_version() == 2
+    assert store.schema_version() == 3
     legacy = store._conn.execute("SELECT COUNT(*) FROM segments_legacy").fetchone()[0]
     assert legacy == 1
     assert store.image_segments("nope") == []
+
+
+def test_migrates_duplicate_segment_rows_and_enforces_uniqueness(tmp_path) -> None:
+    import sqlite3
+
+    path = tmp_path / "dup.db"
+    conn = sqlite3.connect(path)
+    conn.executescript(
+        """
+        CREATE TABLE segments (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            image_hash TEXT NOT NULL DEFAULT '',
+            series_id TEXT NOT NULL DEFAULT 'default',
+            chapter INTEGER,
+            page INTEGER,
+            ord INTEGER NOT NULL DEFAULT 0,
+            box_json TEXT NOT NULL DEFAULT '{}',
+            source_norm TEXT NOT NULL,
+            source_raw TEXT NOT NULL,
+            translation TEXT NOT NULL,
+            engine TEXT NOT NULL DEFAULT '',
+            writing_direction TEXT NOT NULL DEFAULT 'horizontal',
+            alignment TEXT NOT NULL DEFAULT 'left',
+            text_color TEXT,
+            background_color TEXT,
+            status TEXT NOT NULL DEFAULT 'draft',
+            version INTEGER NOT NULL DEFAULT 1,
+            created_at TEXT NOT NULL DEFAULT (datetime('now')),
+            updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+        CREATE INDEX idx_segments_hash ON segments(image_hash, ord);
+        INSERT INTO segments (image_hash, series_id, ord, source_norm, source_raw, translation)
+            VALUES ('img', 'op', 0, 'a', 'A', 'AA'),
+                   ('img', 'op', 0, 'a', 'A', 'AA twin'),
+                   ('img', 'op', 1, 'b', 'B', 'BB');
+        """
+    )
+    conn.commit()
+    conn.close()
+
+    store = TranslationStore(str(path))
+    # the oldest row of each (image_hash, ord) pair survives the dedupe
+    assert [segment["translation"] for segment in store.image_segments("img")] == ["AA", "BB"]
+    index = store._conn.execute(
+        "SELECT sql FROM sqlite_master WHERE name='idx_segments_hash'"
+    ).fetchone()[0]
+    assert "UNIQUE" in index.upper()
+    store.save_translation(
+        "img",
+        "op",
+        "stub",
+        [
+            {"source": "a", "translation": "AA2", "box": {}},
+            {"source": "b", "translation": "BB2", "box": {}},
+        ],
+    )
+    assert [segment["translation"] for segment in store.image_segments("img")] == ["AA", "BB"]

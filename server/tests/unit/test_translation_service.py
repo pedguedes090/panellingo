@@ -1,3 +1,5 @@
+import asyncio
+
 import pytest
 
 from panellingo.core.config import Settings
@@ -20,6 +22,15 @@ class StubEngine:
 
     async def translate(self, image_bytes: bytes) -> EngineOutput:
         self.calls += 1
+        return EngineOutput(regions=tuple(self._regions), image_size=(400, 120))
+
+
+class YieldingEngine(StubEngine):
+    """StubEngine that yields to the loop, so concurrent translates really interleave."""
+
+    async def translate(self, image_bytes: bytes) -> EngineOutput:
+        self.calls += 1
+        await asyncio.sleep(0)
         return EngineOutput(regions=tuple(self._regions), image_size=(400, 120))
 
 
@@ -78,6 +89,19 @@ async def test_second_call_hits_image_cache_and_skips_engine(tmp_path) -> None:
     assert second.regions[0].cached is True
     assert first.regions[0].translation == second.regions[0].translation
     assert store.metrics()["image_hit"] == 1
+
+
+@pytest.mark.anyio
+async def test_concurrent_same_image_translates_do_not_duplicate_segments(tmp_path) -> None:
+    store = TranslationStore(str(tmp_path / "svc.db"))
+    engine = YieldingEngine()
+    service = TranslationService(
+        engine, store, settings=Settings(db_path=str(tmp_path / "svc.db"))
+    )
+    first, second = await asyncio.gather(service.translate(b"png"), service.translate(b"png"))
+    assert engine.calls == 2  # both miss the image cache; the store absorbs the race
+    assert len(first.regions) == 2 and len(second.regions) == 2
+    assert store.stats()["segments"] == 2
 
 
 @pytest.mark.anyio

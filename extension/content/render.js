@@ -278,19 +278,32 @@
       record.boxes.push(empty);
     }
 
-    for (const region of regions) {
-      if (!region || !region.translation) continue;
-      const translated = String(region.translation).trim();
-      if (!translated) continue;
-      // An engine that returns the source unchanged (stylised SFX, single
-      // letters) has nothing to add: drawing a box over that art only
-      // mutilates it, so Lens-style those regions stay untouched.
-      const original = String(region.source || '').trim();
-      if (original && translated === original) continue;
-      const box = createBox(region);
-      group.appendChild(box);
-      applyPalette(box, region);
-      record.boxes.push(box);
+    const overlayImage =
+      typeof (result && result.overlay_image) === 'string' ? result.overlay_image.trim() : '';
+    if (overlayImage) {
+      // The server composited the finished picture - every block's text area
+      // erased the way Chromium's renderer does, with the refined translation
+      // fitted in - so the page gets stamped with that, not with boxes.
+      const image = document.createElement('img');
+      image.className = 'pg-overlay-image';
+      image.alt = '';
+      image.src = `data:image/png;base64,${overlayImage}`;
+      group.appendChild(image);
+    } else {
+      for (const region of regions) {
+        if (!region || !region.translation) continue;
+        const translated = String(region.translation).trim();
+        if (!translated) continue;
+        // An engine that returns the source unchanged (stylised SFX, single
+        // letters) has nothing to add: drawing a box over that art only
+        // mutilates it, so Lens-style those regions stay untouched.
+        const original = String(region.source || '').trim();
+        if (original && translated === original) continue;
+        const box = createBox(region);
+        group.appendChild(box);
+        applyPalette(box, region);
+        record.boxes.push(box);
+      }
     }
 
     state.groups.push(record);

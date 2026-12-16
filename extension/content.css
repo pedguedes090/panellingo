@@ -24,7 +24,8 @@
   pointer-events: none;
 }
 
-.pg-group.pg-hidden .pg-box {
+.pg-group.pg-hidden .pg-box,
+.pg-group.pg-hidden .pg-overlay-image {
   display: none;
 }
 
@@ -32,6 +33,16 @@
 .pg-group.pg-hidden .pg-error,
 .pg-group.pg-hidden .pg-pending {
   display: flex;
+}
+
+/* The server's composited overlay: one picture holding every erased block
+   and its fitted translation, stamped over the page at the anchor. */
+.pg-overlay-image {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
 }
 
 .pg-box {

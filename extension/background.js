@@ -99,6 +99,8 @@ async function handle(message, sender) {
       return captureVisible(sender);
     case 'translate':
       return translate(message);
+    case 'image:fetch':
+      return fetchPageImage(message);
     case 'segment:update':
       return updateSegment(message);
     case 'settings:get':
@@ -168,6 +170,29 @@ async function captureVisible(sender) {
   } catch (error) {
     dbg('capture', error);
     return { ok: false, error: 'capture_failed' };
+  }
+}
+
+// The chapter's page images live on the site's CDN without CORS headers, so
+// the content script cannot read their bytes; the worker (holding the broad
+// host permissions) fetches them and hands back base64 for the server.
+async function fetchPageImage(message) {
+  if (typeof message.url !== 'string' || !/^https?:\/\//i.test(message.url)) {
+    return { ok: false, error: 'bad_request' };
+  }
+  try {
+    const response = await fetch(message.url, { cache: 'force-cache' });
+    if (!response.ok) return { ok: false, error: `http_${response.status}` };
+    const bytes = new Uint8Array(await response.arrayBuffer());
+    let binary = '';
+    const chunk = 0x8000;
+    for (let index = 0; index < bytes.length; index += chunk) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
+    }
+    return { ok: true, base64: btoa(binary) };
+  } catch (error) {
+    dbg('image fetch', error);
+    return { ok: false, error: 'image_fetch_failed', detail: String(error) };
   }
 }
 

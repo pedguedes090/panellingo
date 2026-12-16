@@ -25,6 +25,8 @@
 
   const capture = () => send({ type: 'capture' });
 
+  const fetchImage = (url) => send({ type: 'image:fetch', url });
+
   const translate = async (image, options = {}) => {
     const response = await send({
       type: 'translate',
@@ -60,6 +62,7 @@
 
   window.PanellingoApi = {
     capture,
+    fetchImage,
     translate,
     updateSegment,
     getSettings,

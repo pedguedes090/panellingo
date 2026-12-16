@@ -239,15 +239,95 @@
     selection.begin({ onSelect, onCancel: () => {} });
   }
 
-  // Auto mode (default): the icon or the page load starts a session that
-  // scans everything visible and follows the reader down the strip. Manual
-  // mode (auto: false) keeps the marquee. The icon or Escape ends it.
+  // Image mode: the chapter's own <img> elements are the unit of work. Each
+  // one is fetched through the worker (page CORS does not bind it) and
+  // translated WHOLE - native resolution, from its top to its bottom - then
+  // its overlay picture is stamped exactly over the element. Small images
+  // (icons, avatars) are skipped, and a chapter renders page by page while
+  // the reader keeps scrolling: no marquee, no dimming, no viewport chunks.
+  const MIN_IMAGE_W = 260;
+  const MIN_IMAGE_H = 200;
+  const MAX_IMAGES = 60;
+
+  function collectImages() {
+    const found = [];
+    for (const image of document.images) {
+      if (!image.complete || !image.naturalWidth) continue;
+      const rect = image.getBoundingClientRect();
+      if (rect.width < MIN_IMAGE_W || rect.height < MIN_IMAGE_H) continue;
+      const src = image.currentSrc || image.src;
+      if (!src || !/^https?:/i.test(src)) continue;
+      found.push({ element: image, src, top: rect.top + window.scrollY });
+    }
+    found.sort((a, b) => a.top - b.top);
+    return found.slice(0, MAX_IMAGES);
+  }
+
+  async function scanImages() {
+    const settings = state.settings || (await loadSettings());
+    const images = collectImages();
+    if (images.length === 0) return false;
+    const generation = state.generation;
+    state.scanning = true;
+    let done = 0;
+    try {
+      for (const entry of images) {
+        if (generation !== state.generation) return true;
+        render.flash(`page ${done + 1}/${images.length}`);
+        try {
+          const fetched = await api.fetchImage(entry.src);
+          if (generation !== state.generation) return true;
+          if (!fetched.base64) throw new Error('image_fetch_failed');
+          const result = await api.translate(fetched.base64, {
+            series: settings.series || 'default',
+            chapter: settings.chapter
+          });
+          if (generation !== state.generation) return true;
+          // Re-measure at paint time: images above may have loaded and
+          // shifted the layout since the scan started.
+          const rect = entry.element.getBoundingClientRect();
+          if (rect.width > 0 && rect.height > 0) {
+            render.show(
+              {
+                x: rect.left + window.scrollX,
+                y: rect.top + window.scrollY,
+                w: rect.width,
+                h: rect.height
+              },
+              result
+            );
+            ensureStream();
+          }
+        } catch (error) {
+          if (generation !== state.generation) return true;
+          // one failed page must not stop the chapter; its retry is a re-click
+        }
+        done += 1;
+      }
+      render.flash(`${done}/${images.length} pages`);
+      return true;
+    } finally {
+      state.scanning = false;
+    }
+  }
+
+  async function beginAuto() {
+    state.generation += 1;
+    render.clear();
+    if (await scanImages()) return;
+    startSession(); // no big images on the page: follow the viewport instead
+  }
+
+  // Auto mode (default): the icon or the page load translates every big
+  // image of the chapter top to bottom, then keeps following the viewport
+  // only when there are no images to hold on to. Manual mode (auto: false)
+  // keeps the marquee. The icon or Escape ends it.
   async function toggle() {
     if (selection.isActive()) {
       selection.end('cancel');
       return;
     }
-    if (session.active) {
+    if (session.active || state.scanning) {
       clearAll();
       return;
     }
@@ -256,7 +336,7 @@
       arm();
       return;
     }
-    startSession();
+    await beginAuto();
   }
 
   document.addEventListener(
@@ -274,16 +354,16 @@
 
   window.__panellingo = { toggle, arm, clear: clearAll, state };
 
-  // A page load starts the session the same way a click would; a tab opened
-  // in the background waits until it is actually seen. Manual mode keeps the
-  // marquee on load, as before.
+  // A page load translates the chapter the same way a click would; a tab
+  // opened in the background waits until it is actually seen. Manual mode
+  // keeps the marquee on load, as before.
   loadSettings().then(() => {
-    if (render.count() || session.active) return;
+    if (render.count() || session.active || state.running > 0) return;
     if ((state.settings || {}).auto === false) {
       arm();
       return;
     }
-    startSession();
+    beginAuto();
   });
 
   document.addEventListener('visibilitychange', () => {

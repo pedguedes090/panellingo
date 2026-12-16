@@ -1,6 +1,7 @@
 import Foundation
 import PanellingoKit
 import SwiftData
+import SwiftUI
 import UniformTypeIdentifiers
 
 /// Turns the local memory into the same files the server's `panellingo dataset`

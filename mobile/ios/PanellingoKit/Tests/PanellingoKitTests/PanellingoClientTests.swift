@@ -189,7 +189,7 @@ final class PanellingoClientTests: XCTestCase {
     }
 
     func testUndecodableBodyBecomesADecodingError() async throws {
-        let transport = MockTransport(responses: [json(200, "not json at all")])
+        let transport = MockTransport(responses: [json("not json at all", status: 200)])
         do {
             _ = try await client(transport).ping()
             XCTFail("expected a decoding error")

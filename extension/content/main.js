@@ -743,6 +743,22 @@
 
   chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
     if (!message || typeof message.type !== 'string') return false;
+    if (message.type === 'ping:content') {
+      sendResponse({ ok: true });
+      return false;
+    }
+    if (message.type === 'scan:start') {
+      beginAuto().then(
+        () => sendResponse({ ok: true }),
+        () => sendResponse({ ok: false })
+      );
+      return true;
+    }
+    if (message.type === 'scan:stop') {
+      clearAll();
+      sendResponse({ ok: true });
+      return false;
+    }
     if (message.type === 'settings:changed') {
       loadSettings().then(() => sendResponse({ ok: true }));
       return true;

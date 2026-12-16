@@ -80,6 +80,99 @@ chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === 'install') {
     await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
   }
+  registerMenus();
+});
+
+// ---------------------------------------------------------------- icon menu
+// Right-clicking the toolbar icon: the scan mode as radio items, plus start,
+// stop and settings. The icon click itself stays the one-click scan toggle.
+const MENU = {
+  root: 'pnl-root',
+  pages: 'pnl-mode-pages',
+  strip: 'pnl-mode-strip',
+  start: 'pnl-start',
+  stop: 'pnl-stop',
+  options: 'pnl-options'
+};
+
+function registerMenus() {
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU.root, title: 'Panellingo', contexts: ['action'] });
+    chrome.contextMenus.create({
+      id: MENU.pages,
+      parentId: MENU.root,
+      title: 'Scan mode: page images',
+      type: 'radio',
+      checked: true,
+      contexts: ['action']
+    });
+    chrome.contextMenus.create({
+      id: MENU.strip,
+      parentId: MENU.root,
+      title: 'Scan mode: full-page strip',
+      type: 'radio',
+      checked: false,
+      contexts: ['action']
+    });
+    chrome.contextMenus.create({ id: MENU.start, parentId: MENU.root, title: 'Scan now', contexts: ['action'] });
+    chrome.contextMenus.create({ id: MENU.stop, parentId: MENU.root, title: 'Stop and clear', contexts: ['action'] });
+    chrome.contextMenus.create({ id: MENU.options, parentId: MENU.root, title: 'Settings', contexts: ['action'] });
+    syncMenuChecks();
+  });
+}
+
+async function syncMenuChecks() {
+  const { mode } = await getSettings();
+  chrome.contextMenus.update(MENU.pages, { checked: mode !== 'strip' });
+  chrome.contextMenus.update(MENU.strip, { checked: mode === 'strip' });
+}
+
+// A fresh tab may not have the content script yet; inject, then message it.
+async function ensureContentScript(tabId) {
+  try {
+    await chrome.tabs.sendMessage(tabId, { type: 'ping:content' });
+    return true;
+  } catch (error) {
+    try {
+      await chrome.scripting.insertCSS({ target: { tabId }, files: [CONTENT_STYLE] });
+      await chrome.scripting.executeScript({ target: { tabId }, files: CONTENT_FILES });
+      return true;
+    } catch (failure) {
+      dbg('inject failed', failure);
+      return false;
+    }
+  }
+}
+
+chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (!tab || typeof tab.id !== 'number' || isBlockedUrl(tab.url)) return;
+  switch (info.menuItemId) {
+    case MENU.pages:
+    case MENU.strip: {
+      await setSettings({ mode: info.menuItemId === MENU.strip ? 'strip' : 'pages' });
+      await syncMenuChecks();
+      if (await ensureContentScript(tab.id)) {
+        await chrome.tabs.sendMessage(tab.id, { type: 'settings:changed' }).catch(() => {});
+        await chrome.tabs.sendMessage(tab.id, { type: 'scan:start' }).catch(() => {});
+      }
+      break;
+    }
+    case MENU.start:
+      if (await ensureContentScript(tab.id)) {
+        await chrome.tabs.sendMessage(tab.id, { type: 'scan:start' }).catch(() => {});
+      }
+      break;
+    case MENU.stop:
+      if (await ensureContentScript(tab.id)) {
+        await chrome.tabs.sendMessage(tab.id, { type: 'scan:stop' }).catch(() => {});
+      }
+      break;
+    case MENU.options:
+      await chrome.runtime.openOptionsPage();
+      break;
+    default:
+      break;
+  }
 });
 
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {

@@ -85,10 +85,15 @@ count_gt "CJK term round-trips through the API" \
 
 ext_win="$(cygpath -w "${root}/extension" 2>/dev/null || echo "${root}/extension")"
 "$chrome" --headless=new --disable-gpu --no-sandbox --enable-unsafe-extension-debugging \
+  --remote-allow-origins='*' \
   --user-data-dir="$profile" --remote-debugging-port=9223 --window-size=900,1240 about:blank \
   > "${out}/chrome.log" 2>&1 &
 profile_pid=$!
-sleep 6
+# CI machines start Chrome slower than a warm desktop: wait for the debug port.
+for _ in $(seq 1 40); do
+  curl -s --max-time 1 http://127.0.0.1:9223/json/version > /dev/null 2>&1 && break
+  sleep 0.5
+done
 
 ext_id="$(node "${root}/scripts/cdp_capture.mjs" --port 9223 --load-unpacked "$ext_win" 2>"${out}/load.err" | tail -1)"
 count_gt "extension loads" "$([ -n "$ext_id" ] && echo 1 || echo 0)" \
@@ -101,7 +106,8 @@ fi
 
 sleep 2
 found="$(node "${root}/scripts/cdp_capture.mjs" --port 9223 --find Panellingo 2>/dev/null | tail -1)"
-count_gt "service worker runs and identifies itself" "$([ "$found" = "$ext_id" ] && echo 1 || echo 0)" \
+count_gt "service worker runs and identifies itself" \
+  "$([ -n "$ext_id" ] && [ "$found" = "$ext_id" ] && echo 1 || echo 0)" \
   "find=${found:-none}"
 
 node "${root}/scripts/cdp_capture.mjs" --port 9223 --via-sw --name Panellingo \

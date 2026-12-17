@@ -292,6 +292,10 @@
     return found.slice(0, MAX_IMAGES);
   }
 
+  function sleep(ms) {
+    return new Promise((resolve) => setTimeout(resolve, ms));
+  }
+
   function loadImageElement(src) {
     return new Promise((resolve, reject) => {
       const image = new Image();

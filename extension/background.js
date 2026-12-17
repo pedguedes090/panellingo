@@ -52,30 +52,6 @@ async function setSettings(patch) {
   return next;
 }
 
-async function flashBadge(text) {
-  try {
-    await chrome.action.setBadgeText({ text });
-    await chrome.action.setBadgeBackgroundColor({ color: '#b3261e' });
-    setTimeout(() => chrome.action.setBadgeText({ text: '' }), 2500);
-  } catch (error) {
-    dbg('badge failed', error);
-  }
-}
-
-chrome.action.onClicked.addListener(async (tab) => {
-  if (!tab || typeof tab.id !== 'number' || isBlockedUrl(tab.url)) {
-    flashBadge('n/a');
-    return;
-  }
-  try {
-    await chrome.scripting.insertCSS({ target: { tabId: tab.id }, files: [CONTENT_STYLE] });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: CONTENT_FILES });
-  } catch (error) {
-    dbg('inject failed', error);
-    flashBadge('err');
-  }
-});
-
 chrome.runtime.onInstalled.addListener(async (details) => {
   if (details.reason === 'install') {
     await chrome.storage.local.set({ settings: DEFAULT_SETTINGS });
@@ -201,8 +177,12 @@ async function handle(message, sender) {
       return updateSegment(message);
     case 'settings:get':
       return { ok: true, settings: await getSettings() };
-    case 'settings:set':
-      return { ok: true, settings: await setSettings(message.patch || {}) };
+    case 'settings:set': {
+      const settings = await setSettings(message.patch || {});
+      // open tabs follow live: the content script re-reads on this signal
+      await broadcast({ type: 'settings:changed' });
+      return { ok: true, settings };
+    }
     case 'terms:list':
       return listTerms(message.series);
     case 'terms:add':

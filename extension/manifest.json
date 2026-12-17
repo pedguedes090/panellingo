@@ -5,7 +5,8 @@
   "description": "Drag a box over any comic panel and read it in your language. Backed by a translation memory that never re-translates the same line twice.",
   "minimum_chrome_version": "116",
   "action": {
-    "default_title": "Panellingo — drag to translate"
+    "default_title": "Panellingo — dịch trang truyện",
+    "default_popup": "popup.html"
   },
   "background": {
     "service_worker": "background.js"

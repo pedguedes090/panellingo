@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="popup.css" />
+</head>
+<body>
+  <header>
+    <span class="logo">Panellingo</span>
+    <span id="server" class="server"><i class="dot"></i><span id="serverText">đang kiểm tra…</span></span>
+  </header>
+
+  <section>
+    <h2>Chế độ quét</h2>
+    <div class="modes">
+      <button type="button" id="modePages" class="mode" data-mode="pages">
+        <b>Ảnh trang</b>
+        <span>Mỗi trang &lt;img&gt; dịch trọn vẹn, có context chống cắt bubble</span>
+      </button>
+      <button type="button" id="modeStrip" class="mode" data-mode="strip">
+        <b>Cả trang (cuộn chụp)</b>
+        <span>Cho reader vẽ canvas — tự cuộn chụp từ đầu đến cuối</span>
+      </button>
+    </div>
+  </section>
+
+  <section class="actions">
+    <button type="button" id="scan" class="primary">Dịch trang này</button>
+    <button type="button" id="stop">Dừng &amp; xóa</button>
+  </section>
+  <p id="hint" class="hint" hidden>Đã gửi lệnh — quét chạy nền trên trang, popup có thể đóng.</p>
+
+  <section>
+    <h2>Tuỳ chọn nhanh</h2>
+    <label class="row">
+      <input type="checkbox" id="auto" />
+      <span>Tự dịch khi mở trang</span>
+    </label>
+    <label class="row">
+      <input type="checkbox" id="showSource" />
+      <span>Hiện nguyên văn dưới bản dịch</span>
+    </label>
+    <div class="pair">
+      <label>Series <input id="series" type="text" spellcheck="false" /></label>
+      <label>Chapter <input id="chapter" type="text" spellcheck="false" /></label>
+    </div>
+  </section>
+
+  <footer>
+    <button type="button" id="openOptions" class="link">Cài đặt chi tiết…</button>
+  </footer>
+
+  <script src="popup.js"></script>
+</body>
+</html>

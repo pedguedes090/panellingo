@@ -1,0 +1,178 @@
+/* Panellingo popup — compact control panel for the toolbar icon. */
+
+:root {
+  color-scheme: dark;
+}
+
+body {
+  width: 320px;
+  margin: 0;
+  padding: 14px 16px 10px;
+  background: #14141b;
+  color: #e8e8f0;
+  font: 13px/1.45 "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 12px;
+}
+
+.logo {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.server {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: #9a9ab0;
+}
+
+.dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #6b6b80;
+}
+
+.server.ok .dot {
+  background: #4ade80;
+}
+
+.server.down .dot {
+  background: #f87171;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #8d8da4;
+}
+
+section {
+  margin-bottom: 14px;
+}
+
+.modes {
+  display: grid;
+  gap: 6px;
+}
+
+.mode {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.mode span {
+  font-size: 11px;
+  color: #9a9ab0;
+}
+
+.mode:hover {
+  border-color: rgba(255, 92, 138, 0.6);
+}
+
+.mode[data-active="1"] {
+  border-color: #ff5c8a;
+  background: rgba(255, 92, 138, 0.14);
+}
+
+.actions {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 6px;
+}
+
+button {
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.05);
+  color: inherit;
+  font: inherit;
+  padding: 7px 10px;
+  cursor: pointer;
+}
+
+button:hover {
+  border-color: rgba(255, 92, 138, 0.8);
+}
+
+button.primary {
+  background: #ff5c8a;
+  border-color: #ff5c8a;
+  color: #fff;
+  font-weight: 600;
+}
+
+button.primary:hover {
+  background: #ff6f97;
+}
+
+.hint {
+  margin: 0 0 10px;
+  font-size: 11px;
+  color: #4ade80;
+}
+
+label.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 0;
+  cursor: pointer;
+}
+
+.pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.pair label {
+  display: grid;
+  gap: 3px;
+  font-size: 11px;
+  color: #9a9ab0;
+}
+
+input[type="text"] {
+  padding: 5px 7px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 6px;
+  background: rgba(0, 0, 0, 0.35);
+  color: #e8e8f0;
+  font: inherit;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+footer {
+  border-top: 1px solid rgba(255, 255, 255, 0.08);
+  padding-top: 8px;
+}
+
+button.link {
+  border: none;
+  background: none;
+  color: #ff8fab;
+  padding: 2px 0;
+  font-size: 12px;
+}

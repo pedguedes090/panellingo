@@ -12,12 +12,51 @@ from panellingo.infrastructure.overlay import render_overlay
 from panellingo.modules.translation.domain.entities import (
     Box,
     EngineOutput,
+    EngineRegion,
     TextRegion,
     TranslationResult,
 )
 from panellingo.modules.translation.domain.glossary import term_matches
 from panellingo.modules.translation.domain.protocols import OcrEngine, PostEditor
 from panellingo.modules.translation.repository.store import TranslationStore, normalize_source
+
+
+def _drop_art_misdetections(
+    regions: tuple[EngineRegion, ...], image_size: tuple[int, int]
+) -> tuple[EngineRegion, ...]:
+    """Two kinds of artwork come back dressed as text; both get dropped.
+
+    A face pattern or a texture is reported as glyphs that are not even the
+    page's script ("عال" on a Chinese page), and stylised lettering - a book
+    spine, calligraphy - as two or three glyphs spread over a slab of the
+    page. Real short bubbles are small; real lines that big carry a sentence.
+    The phone's Lens renderer skips both the same way - painting them erases
+    the character art underneath.
+    """
+    width, height = image_size
+    if not width or not height:
+        return regions
+    kept = []
+    for region in regions:
+        source = (region.source or "").strip()
+        area = region.box.w * region.box.h
+        if area < 0.012:
+            kept.append(region)
+            continue
+        chars = len(source)
+        if chars <= 3 and area >= 0.03:
+            continue
+        cjk = sum(
+            1
+            for ch in source
+            if "\u2e80" <= ch <= "\u9fff"
+            or "\u3040" <= ch <= "\u30ff"
+            or "\uac00" <= ch <= "\ud7af"
+        )
+        if cjk * 2 < chars:
+            continue
+        kept.append(region)
+    return tuple(kept)
 
 
 def _segment_to_region(segment: dict[str, Any], cached: bool) -> TextRegion:
@@ -102,6 +141,10 @@ class TranslationService:
                 )
 
         output: EngineOutput = await self._engine.translate(image_bytes)
+        output = EngineOutput(
+            regions=_drop_art_misdetections(output.regions, output.image_size),
+            image_size=output.image_size,
+        )
         engine_ms = (monotonic() - started) * 1000
 
         padding = pad if pad is not None else self.settings.region_padding

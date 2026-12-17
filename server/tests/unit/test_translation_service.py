@@ -260,3 +260,26 @@ async def test_refine_series_without_editor_raises(tmp_path) -> None:
     service, _, _ = _service(tmp_path, editor=None)
     with pytest.raises(NotFoundError):
         await service.refine_series("default")
+
+
+def test_short_text_over_a_large_area_is_dropped_as_art() -> None:
+    from panellingo.modules.translation.service.translation_service import (
+        _drop_art_misdetections,
+    )
+
+    ghost_face = EngineRegion(
+        source="عال", translation="cao", box=Box(x=0.84, y=0.14, w=0.16, h=0.13)
+    )
+    book_spine = EngineRegion(
+        source="师帖", translation="Thư mời", box=Box(x=0.48, y=0.11, w=0.12, h=0.63)
+    )
+    sentence = EngineRegion(
+        source="我哪会教徒弟啊况且天庭强者众多",
+        translation="x",
+        box=Box(x=0.19, y=0.30, w=0.47, h=0.19),
+    )
+    watermark = EngineRegion(
+        source="包子漫畫", translation="x", box=Box(x=0.47, y=0.03, w=0.12, h=0.03)
+    )
+    kept = _drop_art_misdetections((ghost_face, book_spine, sentence, watermark), (970, 919))
+    assert [region.source for region in kept] == [sentence.source, watermark.source]

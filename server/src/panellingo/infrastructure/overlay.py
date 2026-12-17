@@ -30,7 +30,6 @@ logger = logging.getLogger(__name__)
 _HULL_PAD_RATIO = 0.15  # grow the erase this far past the thinnest line
 _INK = (25, 25, 34, 255)
 _PAPER = (255, 255, 255, 255)
-_VERTICAL_BUDGET_H = 2.2  # a reflowed column gets this many column widths
 
 
 def _hex_to_rgba(value: Any, fallback: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
@@ -127,8 +126,9 @@ def _draw_text(
     fill: tuple[int, int, int, int],
     outline_colour: tuple[int, int, int, int],
     align: str,
+    angle: float = 0.0,
 ) -> None:
-    """Pre-wrapped lines centred in a pixel rect, with Chromium's 2% outline."""
+    """Pre-wrapped lines centred in a pixel rect, tilted with its box."""
     from PIL import Image, ImageDraw
 
     sized = plan.at(size)
@@ -151,6 +151,17 @@ def _draw_text(
             stroke_fill=outline_colour,
         )
         y += em
+    if abs(angle) > 0.05:
+        # Rotated boxes carry their tilt in the angle: spin the tile to
+        # match and set it back centred on the rect it belongs to.
+        tile = tile.rotate(angle, expand=True, resample=Image.Resampling.BICUBIC)
+        _composite(
+            canvas,
+            tile,
+            origin[0] + extent[0] / 2 - tile.width / 2,
+            origin[1] + extent[1] / 2 - tile.height / 2,
+        )
+        return
     _composite(canvas, tile, origin[0], origin[1])
 
 
@@ -207,14 +218,18 @@ def render_overlay(image_bytes: bytes, regions: Iterable[Any]) -> str | None:
             thinnest = min(min(line_box.w * width, line_box.h * height) for line_box in shape_boxes)
             _erase(image, _hull(points), background, int(round(thinnest * _HULL_PAD_RATIO)))
 
+            angle = 0.0
             if (_field(region, "writing_direction") or "horizontal") == "vertical":
-                # A Latin target cannot live in a tall column: reflow the
-                # text along the column's length, centred on it.
+                # A Latin line flows down its column: fit along the column's
+                # length, spin it to the column's tilt and set it back inside
+                # the column it came from - never a slab across the artwork.
                 cx, cy = (box.x + box.w / 2) * width, (box.y + box.h / 2) * height
-                budget_w = min(box.h * height, width - 8)
-                budget_h = min(box.w * width * _VERTICAL_BUDGET_H, height - 8)
-                origin = (max(0.0, cx - budget_w / 2), max(0.0, cy - budget_h / 2))
+                budget_w = box.h * height
+                budget_h = min(box.w * width * 1.15, height)
+                angle = -(90.0 + (box.angle or 0.0))
+                origin = (cx - budget_w / 2, cy - budget_h / 2)
             else:
+                angle = -(box.angle or 0.0)
                 origin = (box.x * width, box.y * height)
                 budget_w = box.w * width
                 budget_h = box.h * height
@@ -224,7 +239,16 @@ def render_overlay(image_bytes: bytes, regions: Iterable[Any]) -> str | None:
             _, size, lines = fit_text_block(text, plan, budget_w, budget_h)
             align = _field(region, "alignment") or "center"
             _draw_text(
-                image, lines, plan, size, origin, (budget_w, budget_h), fill, background, align
+                image,
+                lines,
+                plan,
+                size,
+                origin,
+                (budget_w, budget_h),
+                fill,
+                background,
+                align,
+                angle,
             )
 
         buffer = io.BytesIO()

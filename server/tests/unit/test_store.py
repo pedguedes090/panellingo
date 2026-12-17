@@ -340,3 +340,46 @@ def test_mark_refined_updates_draft_and_refined_but_not_confirmed(
     assert translations["a"] == "refined again"
     assert translations["b"] == "hand two"
     assert translations["c"] == "refined three"
+
+
+def test_refresh_shrinking_the_region_list_drops_the_stale_drafts(tmp_path) -> None:
+    store = TranslationStore(tmp_path / "db.sqlite3")
+
+    def region(source: str) -> dict:
+        return {
+            "source": source,
+            "source_norm": source,
+            "translation": f"dịch {source}",
+            "box": {"x": 0.1, "y": 0.1, "w": 0.2, "h": 0.05},
+            "status": "draft",
+        }
+
+    store.save_translation(
+        image_hash="h1",
+        series_id="s",
+        engine="lens",
+        regions=[region("a"), region("b"), region("c")],
+        refresh=True,
+    )
+    # the next scan sees two fewer regions (a filter dropped the art)
+    stored = store.save_translation(
+        image_hash="h1",
+        series_id="s",
+        engine="lens",
+        regions=[region("a")],
+        refresh=True,
+    )
+    assert [row["source_raw"] for row in stored] == ["a"]
+    assert len(store.image_segments("h1")) == 1
+
+    # and a hand-confirmed row never disappears, whatever its slot
+    segments = store.list_segments()
+    store.update_translation(segments[0]["id"], "của tôi", segments[0]["version"])
+    stored = store.save_translation(
+        image_hash="h1",
+        series_id="s",
+        engine="lens",
+        regions=[region("z"), region("y")],
+        refresh=True,
+    )
+    assert any(row["translation"] == "của tôi" for row in stored)

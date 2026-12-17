@@ -50,9 +50,9 @@ def test_the_hull_erases_the_source_line() -> None:
     assert painted.getpixel((150, 80)) == BAND
 
 
-def test_a_vertical_block_reflows_and_still_renders() -> None:
-    # a tall narrow column with a Latin translation: the text reflows along
-    # the column's length instead of wrapping per character
+def test_a_vertical_block_is_set_inside_its_column() -> None:
+    # a tall narrow column with a Latin translation: the text is rotated to
+    # flow down the column instead of sprawling across the artwork
     column = Box(x=0.9, y=0.1, w=0.03, h=0.5)
     overlay = render_overlay(
         _page_with_line(),
@@ -69,7 +69,7 @@ def test_a_vertical_block_reflows_and_still_renders() -> None:
     )
     assert overlay is not None
     painted = _decode(overlay)
-    colours = {painted.getpixel((x, y)) for x in range(240, 300, 4) for y in range(40, 160, 8)}
+    colours = {painted.getpixel((x, y)) for x in range(260, 300, 2) for y in range(40, 160, 8)}
     assert any(colour != PAPER for colour in colours)
 
 

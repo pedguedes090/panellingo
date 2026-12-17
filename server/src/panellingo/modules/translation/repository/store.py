@@ -251,6 +251,17 @@ class TranslationStore:
                 "height=excluded.height, engine=excluded.engine",
                 (image_hash, series_id, chapter, page, width, height, engine),
             )
+            if refresh:
+                # A refresh whose region list shrank (a filter, a different
+                # OCR pass) leaves the tail rows pointing at content the new
+                # scan no longer has: they would be overwritten with shifted
+                # text or resurface as ghosts. Machine-owned rows go; a
+                # hand-confirmed row stays, whatever its slot.
+                self._conn.execute(
+                    "DELETE FROM segments WHERE image_hash = ? AND ord >= ? "
+                    "AND status IN ('draft', 'refined')",
+                    (image_hash, len(regions)),
+                )
             for ordinal, region in enumerate(regions):
                 self._insert_segment(
                     image_hash, series_id, chapter, page, ordinal, region, engine, refresh
